@@ -2,13 +2,11 @@ import * as THREE from 'three';
 import { Entity } from './Entity.js';
 
 /**
- * AAA 4-Wheel Dynamic Vehicle Physics & Effects tuned for Tesla Model 3 Highland:
+ * AAA 4-Wheel Dynamic Vehicle Physics & Drift System tuned for Tesla Model 3 Highland:
  * - 4-substep planar rigid-body dynamics + nonlinear Pacejka lateral tire curves
- * - Dynamic axle weight transfer, dual-motor EV torque + Shift Performance Boost + regen braking
- * - Handbrake drift + subtle ESC counter-steer stabilizer for controllable, exhilarating slides
- * - Real 3D rear tire skid marks & rising drift smoke puffs (zero-GC ring buffers)
- * - Working twin 3D LED Headlight SpotLights (auto-night + manual toggle L)
- * - 3D spring-damper chassis pitch/roll, spinning wheels, steering wheel, brake/reverse lamps
+ * - Smooth progressive rear traction state (zero snap-oversteer when releasing handbrake)
+ * - True sustained power-sliding (handbrake kick -> throttle holds 20-42 deg drift -> clean exit)
+ * - Shift Performance Boost (up to 265 km/h), 3D tire skid marks & drift smoke, twin LED headlights
  */
 export class Vehicle extends Entity {
   constructor(id = 'vehicle_01', collision, options = {}, world = null) {
@@ -23,8 +21,8 @@ export class Vehicle extends Entity {
     this.Lr = 1.383;
     this.wheelbase = this.Lf + this.Lr;
     this.cgHeight = 0.46;
-    this.maxSpeed = options.maxSpeed ?? 64.0;   // ~230 km/h normal
-    this.boostSpeed = 73.5;                      // ~265 km/h Performance Boost
+    this.maxSpeed = options.maxSpeed ?? 64.0;
+    this.boostSpeed = 73.5;
     this.maxReverse = 16.5;
     this.radius = options.radius ?? 2.0;
 
@@ -38,11 +36,13 @@ export class Vehicle extends Entity {
     this.gear = 'P';
     this.isBraking = false;
     this.isDrifting = false;
+    this.driftAngleDeg = 0;
     this.isBoosting = false;
-    this.powerRatio = 0; // -1 (full regen/brake) .. +1 (full throttle) .. +1.35 (boost)
+    this.powerRatio = 0;
     this.lastImpactStrength = 0;
+    this._rearGrip = 1.0; // Smooth rear traction state (0.28 drifting .. 1.0 full grip)
     this._flashTimer = 0;
-    this._manualHeadlights = null; // null = auto (sunset/night), true/false = manual override
+    this._manualHeadlights = null;
     this.headlightsOn = false;
 
     // 3D spring-damper body pitch & roll
@@ -122,28 +122,28 @@ export class Vehicle extends Entity {
     this._fxRoot.name = `${this.id}_TireFX`;
     this.world.root.add(this._fxRoot);
 
-    const skidGeo = new THREE.PlaneGeometry(0.28, 0.95);
+    const skidGeo = new THREE.PlaneGeometry(0.30, 1.05);
     skidGeo.rotateX(-Math.PI / 2);
     const skidMat = new THREE.MeshBasicMaterial({
-      color: 0x0e1014,
+      color: 0x0c0e12,
       transparent: true,
-      opacity: 0.56,
+      opacity: 0.62,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -5,
     });
 
-    for (let i = 0; i < 180; i++) {
+    for (let i = 0; i < 200; i++) {
       const m = new THREE.Mesh(skidGeo, skidMat);
       m.visible = false;
       this._fxRoot.add(m);
       this._skidPool.push(m);
     }
 
-    const smokeGeo = new THREE.SphereGeometry(0.32, 6, 5);
-    for (let i = 0; i < 40; i++) {
+    const smokeGeo = new THREE.SphereGeometry(0.34, 6, 5);
+    for (let i = 0; i < 48; i++) {
       const mat = new THREE.MeshBasicMaterial({
-        color: 0xe2e8f0,
+        color: 0xe8edf4,
         transparent: true,
         opacity: 0,
         depthWrite: false,
@@ -151,7 +151,7 @@ export class Vehicle extends Entity {
       const m = new THREE.Mesh(smokeGeo, mat);
       m.visible = false;
       this._fxRoot.add(m);
-      this._smokePool.push({ mesh: m, mat, life: 0, maxLife: 0.7, vx: 0, vy: 0, vz: 0 });
+      this._smokePool.push({ mesh: m, mat, life: 0, maxLife: 0.75, vx: 0, vy: 0, vz: 0 });
     }
   }
 
@@ -162,7 +162,6 @@ export class Vehicle extends Entity {
     const rearZ = -1.36;
     const trackX = 0.80;
 
-    // Update existing smoke puffs
     for (const p of this._smokePool) {
       if (p.life <= 0) continue;
       p.life -= dt;
@@ -174,15 +173,15 @@ export class Vehicle extends Entity {
       p.mesh.position.x += p.vx * dt;
       p.mesh.position.y += p.vy * dt;
       p.mesh.position.z += p.vz * dt;
-      const sc = 0.7 + prog * 2.6;
+      const sc = 0.75 + prog * 2.8;
       p.mesh.scale.setScalar(sc);
-      p.mat.opacity = (1 - prog) * 0.36;
+      p.mat.opacity = (1 - prog) * 0.40;
     }
 
     if (intensity <= 0.1) return;
 
     this._skidAccum += Math.hypot(this.vLong, this.vLat) * dt;
-    if (this._skidAccum >= 0.75) {
+    if (this._skidAccum >= 0.72) {
       this._skidAccum = 0;
       const travelYaw = Math.atan2(this.velocity.x, this.velocity.z);
       for (const side of [-trackX, trackX]) {
@@ -197,7 +196,7 @@ export class Vehicle extends Entity {
     }
 
     this._smokeAccum += dt * intensity;
-    if (this._smokeAccum >= 0.045) {
+    if (this._smokeAccum >= 0.04) {
       this._smokeAccum = 0;
       for (const side of [-trackX, trackX]) {
         const wx = this.position.x + sinH * rearZ + cosH * side;
@@ -205,14 +204,14 @@ export class Vehicle extends Entity {
         const p = this._smokePool[this._smokeIdx];
         this._smokeIdx = (this._smokeIdx + 1) % this._smokePool.length;
         p.mesh.position.set(wx, 0.22, wz);
-        p.mesh.scale.setScalar(0.65);
+        p.mesh.scale.setScalar(0.68);
         p.mesh.visible = true;
-        p.life = 0.55 + Math.random() * 0.35;
+        p.life = 0.6 + Math.random() * 0.35;
         p.maxLife = p.life;
-        p.vx = (Math.random() - 0.5) * 1.4;
-        p.vy = 0.9 + Math.random() * 0.7;
-        p.vz = (Math.random() - 0.5) * 1.4;
-        p.mat.opacity = 0.34;
+        p.vx = (Math.random() - 0.5) * 1.5;
+        p.vy = 0.95 + Math.random() * 0.75;
+        p.vz = (Math.random() - 0.5) * 1.5;
+        p.mat.opacity = 0.38;
       }
     }
   }
@@ -319,6 +318,9 @@ export class Vehicle extends Entity {
     this.speed = 0;
     this.steerAngle = 0;
     this.powerRatio = 0;
+    this.isDrifting = false;
+    this.driftAngleDeg = 0;
+    this._rearGrip = 1.0;
     this._bodyPitch = 0;
     this._bodyPitchVel = 0;
     this._bodyRoll = 0;
@@ -341,13 +343,12 @@ export class Vehicle extends Entity {
     return Math.hypot(this.vLong, this.vLat) * 3.6;
   }
 
-  _tireLateralForce(slipAngle, Fz, mu, stiffness = 7.4) {
-    const C = 1.55;
+  _tireLateralForce(slipAngle, Fz, mu, stiffness = 7.2) {
+    const C = 1.48;
     return -Fz * mu * Math.sin(C * Math.atan(stiffness * slipAngle));
   }
 
   update(dt, input) {
-    // 4 physics substeps per frame for rock-solid handling up to 265 km/h
     const subSteps = 4;
     const subDt = dt / subSteps;
 
@@ -361,7 +362,7 @@ export class Vehicle extends Entity {
       const { forward, right } = input.getMoveAxes();
       handbrake = input.isActionDown('handbrake');
       boost = input.isActionDown('boost') && forward > 0.2;
-      steerInput = -right;
+      steerInput = -right; // +steerAngle turns left (+yaw)
 
       if (forward > 0.05) {
         if (this.vLong < -0.8) {
@@ -378,56 +379,75 @@ export class Vehicle extends Entity {
       }
     }
 
-    this.isBraking = brakeInput > 0.05 || handbrake;
+    this.isBraking = brakeInput > 0.05 || (handbrake && throttleInput <= 0.1);
     this.isBoosting = boost && this.vLong >= 0;
 
-    // Speed-sensitive max steering lock (35 deg low speed -> 9.5 deg highway speed)
+    // Speed-sensitive steering lock; widen lock slightly during drift so counter-steering feels effortless!
+    const totalSpeed = Math.hypot(this.vLong, this.vLat);
     const absSpeed = Math.abs(this.vLong);
-    const maxSteer = THREE.MathUtils.lerp(0.61, 0.165, Math.min(1, absSpeed / 46));
+    const baseMaxSteer = THREE.MathUtils.lerp(0.64, 0.20, Math.min(1, absSpeed / 48));
+    const maxSteer = this.isDrifting ? Math.max(baseMaxSteer, 0.56) : baseMaxSteer;
     const targetSteer = steerInput * maxSteer;
-    const steerRate = Math.abs(steerInput) > 0.05 ? 7.6 : 10.5;
+    const steerRate = Math.abs(steerInput) > 0.05 ? 8.5 : 11.0;
     this.steerAngle += (targetSteer - this.steerAngle) * Math.min(1, dt * steerRate);
+
+    // Smooth rear tire traction state:
+    // - Handbrake breaks rear traction cleanly (0.30)
+    // - Keeping throttle on while already drifting sustains a smooth power-slide (0.44)
+    // - Lifting throttle or straightening smoothly restores full grip (1.0) with ZERO snap-oversteer!
+    const curSlipDeg = totalSpeed > 2.0 ? Math.abs((Math.atan2(this.vLat, Math.max(absSpeed, 0.5)) * 180) / Math.PI) : 0;
+    let targetRearGrip = 1.0;
+    if (handbrake && totalSpeed > 3.0) {
+      targetRearGrip = 0.28;
+    } else if (curSlipDeg > 9.0 && throttleInput > 0.25 && Math.abs(steerInput) > 0.15 && totalSpeed > 5.0) {
+      targetRearGrip = 0.48; // Sustained power-slide while actively steering!
+    }
+    const gripRate = targetRearGrip < this._rearGrip ? 11.0 : 4.2;
+    this._rearGrip += (targetRearGrip - this._rearGrip) * Math.min(1, dt * gripRate);
 
     let latAccel = 0;
     const topSpeed = this.isBoosting ? this.boostSpeed : this.maxSpeed;
 
     for (let s = 0; s < subSteps; s++) {
-      // 1. Longitudinal Forces (Tesla dual-motor torque + Performance Boost + regen + disc brakes)
+      // 1. Longitudinal Forces (Dual-motor torque + Boost + Drift-friendly Handbrake)
       let Fdrive = 0;
       if (throttleInput > 0) {
         const speedRatio = Math.min(1, Math.max(0, this.vLong / topSpeed));
         const torqueBoost = this.isBoosting ? 1.38 : 1.0;
-        const peakForce = 12800 * torqueBoost * (1 - 0.56 * speedRatio * speedRatio);
+        // Carry strong forward drive during power-slides so drifting never bogs down
+        const driftDriveBonus = this._rearGrip < 0.7 ? 1.18 : 1.0;
+        const peakForce = 13200 * torqueBoost * driftDriveBonus * (1 - 0.54 * speedRatio * speedRatio);
         Fdrive = throttleInput * peakForce;
       } else if (throttleInput < 0) {
         const revRatio = Math.min(1, Math.max(0, -this.vLong / this.maxReverse));
-        Fdrive = throttleInput * 7500 * (1 - 0.7 * revRatio);
+        Fdrive = throttleInput * 7600 * (1 - 0.7 * revRatio);
       }
 
       let Fbrake = 0;
       if (brakeInput > 0) {
         Fbrake = -Math.sign(this.vLong || 1) * brakeInput * 19000;
       } else if (handbrake && absSpeed > 0.15) {
-        Fbrake = -Math.sign(this.vLong) * 8600;
+        // When on gas + handbrake: light rear lock drag (keeps drift momentum!); off gas: full e-brake stop
+        const hbForce = throttleInput > 0.1 ? 2100 : 9800;
+        Fbrake = -Math.sign(this.vLong) * hbForce;
       } else if (Math.abs(throttleInput) < 0.05 && absSpeed > 0.1) {
-        const regen = this.driver ? 2250 : 5400;
+        const regen = this.driver ? 2200 : 5400;
         Fbrake = -Math.sign(this.vLong) * regen;
       }
 
-      const Faero = -0.28 * this.vLong * Math.abs(this.vLong);
+      const Faero = -0.27 * this.vLong * Math.abs(this.vLong);
       const Froll = -Math.sign(this.vLong) * Math.min(Math.abs(this.vLong) * 600, 260);
-
       const Flong = Fdrive + Fbrake + Faero + Froll;
       const aLong = Flong / this.mass;
 
       // 2. Dynamic Axle Weight Transfer
       const g = 9.81;
       const weightTransfer = (this.mass * aLong * this.cgHeight) / this.wheelbase;
-      const FzF = Math.max(2000, this.mass * g * (this.Lr / this.wheelbase) - weightTransfer);
-      const FzR = Math.max(2000, this.mass * g * (this.Lf / this.wheelbase) + weightTransfer);
+      const FzF = Math.max(2200, this.mass * g * (this.Lr / this.wheelbase) - weightTransfer);
+      const FzR = Math.max(2200, this.mass * g * (this.Lf / this.wheelbase) + weightTransfer);
 
-      // 3. Nonlinear Pacejka Tire Lateral Forces + Drift ESC Counter-Steer Assist
-      const speedFloor = Math.max(Math.abs(this.vLong), 1.4);
+      // 3. Nonlinear Pacejka Tire Lateral Forces
+      const speedFloor = Math.max(Math.abs(this.vLong), 1.6);
       let FyF = 0;
       let FyR = 0;
 
@@ -435,10 +455,11 @@ export class Vehicle extends Entity {
         const slipF = Math.atan2(this.vLat + this.yawRate * this.Lf, speedFloor) - this.steerAngle * Math.sign(this.vLong || 1);
         const slipR = Math.atan2(this.vLat - this.yawRate * this.Lr, speedFloor);
 
-        const muF = 1.18;
-        const muR = handbrake ? 0.34 : 1.18;
+        const muF = 1.20;
+        const muR = 1.18 * this._rearGrip;
+        const rearStiff = THREE.MathUtils.lerp(3.2, 7.8, this._rearGrip);
         FyF = this._tireLateralForce(slipF, FzF, muF, 7.6);
-        FyR = this._tireLateralForce(slipR, FzR, muR, handbrake ? 4.0 : 8.0);
+        FyR = this._tireLateralForce(slipR, FzR, muR, rearStiff);
       }
 
       // 4. Integrate Rigid Body Equations in Local Frame
@@ -446,11 +467,26 @@ export class Vehicle extends Entity {
       const aLatTotal = (FyF * Math.cos(this.steerAngle) + FyR) / this.mass - this.yawRate * this.vLong;
       let yawAccel = (this.Lf * FyF * Math.cos(this.steerAngle) - this.Lr * FyR) / this.inertia;
 
-      // Subtle ESC drift stabilizer: catches excessive spinout yaw when counter-steering
-      if (Math.abs(this.yawRate) > 1.85 && !handbrake) {
-        yawAccel -= Math.sign(this.yawRate) * (Math.abs(this.yawRate) - 1.85) * 4.5;
+      // Crisp Handbrake Drift Kick: reliably steps the tail out in the turn direction when initiating!
+      if (handbrake && Math.abs(steerInput) > 0.1 && this.vLong > 4.5) {
+        const kickDir = Math.sign(steerInput);
+        if (Math.abs(this.yawRate) < 2.2) {
+          yawAccel += kickDir * 3.8 * Math.min(1, this.vLong / 12);
+        }
       }
 
+      // Smart Drift Angle Limiter (prevents spinning out past ~46° while keeping huge smoky slides!)
+      const bodySlip = Math.atan2(this.vLat, Math.max(Math.abs(this.vLong), 1.0));
+      const maxDriftRad = 0.80; // ~46 deg sweet-spot ceiling
+      if (this.vLong > 3.0 && Math.abs(bodySlip) > maxDriftRad) {
+        const excess = Math.abs(bodySlip) - maxDriftRad;
+        // bodySlip > 0 means tail slid right (nose left); oppose further nose-left yaw
+        yawAccel += Math.sign(bodySlip) * excess * 14.0;
+        this.vLat *= Math.max(0, 1 - 3.5 * subDt);
+      }
+
+      // Smooth counter-steer & yaw damping so transitions feel like Forza / GTA V
+      const yawDamp = this._rearGrip < 0.7 ? 1.85 : 1.35;
       this.vLong += aLongTotal * subDt;
       this.vLat += aLatTotal * subDt;
       this.yawRate += yawAccel * subDt;
@@ -460,7 +496,7 @@ export class Vehicle extends Entity {
         this.vLat = 0;
         this.yawRate *= 0.6;
       } else {
-        this.yawRate *= Math.max(0, 1 - 1.25 * subDt);
+        this.yawRate *= Math.max(0, 1 - yawDamp * subDt);
         if (Math.abs(this.vLong) < 1.2) {
           this.vLat *= Math.max(0, 1 - 6.0 * subDt);
         }
@@ -481,15 +517,17 @@ export class Vehicle extends Entity {
     }
 
     this.speed = this.vLong;
-    this.isDrifting = Math.abs(this.vLat) > 2.3 && Math.abs(this.vLong) > 6.0;
+    const endSpeed = Math.hypot(this.vLong, this.vLat);
+    this.driftAngleDeg = endSpeed > 2.5 ? (Math.atan2(this.vLat, Math.max(Math.abs(this.vLong), 0.5)) * 180) / Math.PI : 0;
+    this.isDrifting = Math.abs(this.driftAngleDeg) > 10.5 && endSpeed > 4.5;
 
-    // Live Power / Regen Telemetry (-1..+1.35)
+    // Live Power / Regen Telemetry
     if (throttleInput > 0.05) {
       this.powerRatio = throttleInput * (this.isBoosting ? 1.35 : 1.0);
     } else if (brakeInput > 0.05) {
       this.powerRatio = -brakeInput;
     } else if (Math.abs(this.vLong) > 0.5 && this.driver) {
-      this.powerRatio = -0.22; // Regenerative braking coast
+      this.powerRatio = -0.22;
     } else {
       this.powerRatio = 0;
     }
@@ -503,7 +541,7 @@ export class Vehicle extends Entity {
       this.gear = 'D';
     }
 
-    // Smooth wall-sliding building collision response + impact telemetry
+    // Smooth wall-sliding building collision response
     this.lastImpactStrength = 0;
     if (this.collision) {
       const preX = this.position.x;
@@ -518,7 +556,6 @@ export class Vehicle extends Entity {
         const nz = this.position.z - preZ;
         const nLen = Math.hypot(nx, nz);
         if (nLen > 0.001) {
-          // Project world velocity onto tangent so glancing scrapes slide smoothly instead of dead-stopping
           const unx = nx / nLen;
           const unz = nz / nLen;
           const vn = this.velocity.x * unx + this.velocity.z * unz;
@@ -542,7 +579,7 @@ export class Vehicle extends Entity {
     const measuredALong = (this.vLong - this._prevVLong) / Math.max(dt, 0.004);
     this._prevVLong = this.vLong;
     const targetPitch = THREE.MathUtils.clamp(-measuredALong * 0.0054, -0.058, 0.058);
-    const targetRoll = THREE.MathUtils.clamp(-latAccel * 0.007, -0.078, 0.078);
+    const targetRoll = THREE.MathUtils.clamp(-latAccel * 0.0072, -0.082, 0.082);
 
     const kSpring = 68;
     const cDamp = 12;
@@ -562,9 +599,9 @@ export class Vehicle extends Entity {
     // 3D Tire Skid Marks & Drift Smoke
     const fxIntensity =
       this.isDrifting
-        ? Math.min(1, Math.abs(this.vLat) / 5.5)
-        : handbrake && absSpeed > 4.5
-          ? 0.85
+        ? Math.min(1, Math.abs(this.driftAngleDeg) / 26)
+        : handbrake && absSpeed > 4.0
+          ? 0.9
           : brakeInput > 0.7 && absSpeed > 18
             ? 0.55
             : 0;
@@ -574,9 +611,9 @@ export class Vehicle extends Entity {
     if (this._spinWheels.length > 0) {
       const spinDelta = (this.vLong * dt) / this._wheelRadius;
       for (let i = 0; i < this._spinWheels.length; i++) {
-        const locked = handbrake && i >= 2;
+        const locked = handbrake && i >= 2 && throttleInput <= 0.1;
         if (!locked) {
-          this._spinWheels[i].rotation.x += spinDelta;
+          this._spinWheels[i].rotation.x += spinDelta * (this.isDrifting && i >= 2 ? 1.55 : 1.0);
         }
       }
       for (const p of this._steerPivots) {
