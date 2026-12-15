@@ -1,5 +1,6 @@
 /**
- * Minimal framework HUD manager: mode badge, speedometer, coordinates, and prompts.
+ * Minimal framework HUD manager: mode badge, speedometer, coordinates, FPS,
+ * contextual prompts, and synchronization with touch controls.
  */
 export class HudManager {
   constructor() {
@@ -19,7 +20,7 @@ export class HudManager {
     this.elMode.classList.toggle('badge-drive', isDriving);
     this.elMode.classList.toggle('badge-foot', !isDriving);
 
-    this.elCoords.textContent = `X ${position.x.toFixed(1)} · Z ${position.z.toFixed(1)}`;
+    this.elCoords.textContent = `X ${position.x.toFixed(0)} · Z ${position.z.toFixed(0)}`;
     this.elFps.textContent = `${Math.round(fps)} FPS`;
 
     if (isDriving && activeVehicle) {

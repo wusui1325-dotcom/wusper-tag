@@ -1,11 +1,17 @@
 /**
- * Unified keyboard and mouse-orbit input state manager.
+ * Unified keyboard, mouse, and virtual touch input manager.
  */
 export class InputManager {
   constructor(domElement) {
     this.domElement = domElement;
     this._keys = new Set();
     this._justPressed = new Set();
+
+    // Virtual touch channels
+    this._virtualMove = { forward: 0, right: 0 };
+    this._virtualHeld = new Set();
+    this._virtualPressed = new Set();
+    this.lookSensitivity = 1.0;
 
     this.mouseDeltaX = 0;
     this.mouseDeltaY = 0;
@@ -26,6 +32,10 @@ export class InputManager {
     this._onBlur = () => {
       this._keys.clear();
       this._justPressed.clear();
+      this._virtualHeld.clear();
+      this._virtualPressed.clear();
+      this._virtualMove.forward = 0;
+      this._virtualMove.right = 0;
       this._dragging = false;
     };
 
@@ -59,6 +69,33 @@ export class InputManager {
     domElement.addEventListener('wheel', this._onWheel, { passive: true });
   }
 
+  // --- Virtual Touch Input API ---
+  setVirtualMove(right, forward) {
+    this._virtualMove.right = right;
+    this._virtualMove.forward = forward;
+  }
+
+  setVirtualAction(action, active) {
+    if (active) {
+      if (!this._virtualHeld.has(action)) {
+        this._virtualPressed.add(action);
+      }
+      this._virtualHeld.add(action);
+    } else {
+      this._virtualHeld.delete(action);
+    }
+  }
+
+  triggerVirtualAction(action) {
+    this._virtualPressed.add(action);
+  }
+
+  addLookDelta(dx, dy) {
+    this.mouseDeltaX += dx * this.lookSensitivity;
+    this.mouseDeltaY += dy * this.lookSensitivity;
+  }
+
+  // --- Unified Query API ---
   isDown(code) {
     return this._keys.has(code);
   }
@@ -67,14 +104,60 @@ export class InputManager {
     return this._justPressed.has(code);
   }
 
-  /** Returns normalized forward/right axes from WASD or Arrow keys. */
+  isActionDown(action) {
+    if (this._virtualHeld.has(action)) return true;
+    switch (action) {
+      case 'sprint':
+        return this.isDown('ShiftLeft') || this.isDown('ShiftRight');
+      case 'jump':
+      case 'handbrake':
+        return this.isDown('Space');
+      case 'attack':
+        return this.isDown('KeyJ');
+      case 'throttle':
+        return this.isDown('KeyW') || this.isDown('ArrowUp');
+      case 'brake':
+        return this.isDown('KeyS') || this.isDown('ArrowDown');
+      default:
+        return false;
+    }
+  }
+
+  wasActionPressed(action) {
+    if (this._virtualPressed.has(action)) return true;
+    switch (action) {
+      case 'interact':
+        return this.wasPressed('KeyF') || this.wasPressed('KeyE');
+      case 'jump':
+        return this.wasPressed('Space');
+      case 'crouch':
+        return this.wasPressed('KeyC') || this.wasPressed('ControlLeft');
+      case 'attack':
+        return this.wasPressed('KeyJ');
+      default:
+        return false;
+    }
+  }
+
+  /** Returns forward/right axes combining keyboard + virtual joystick + pedals. */
   getMoveAxes() {
-    const forward =
+    let forward =
       (this.isDown('KeyW') || this.isDown('ArrowUp') ? 1 : 0) -
       (this.isDown('KeyS') || this.isDown('ArrowDown') ? 1 : 0);
-    const right =
+    let right =
       (this.isDown('KeyD') || this.isDown('ArrowRight') ? 1 : 0) -
       (this.isDown('KeyA') || this.isDown('ArrowLeft') ? 1 : 0);
+
+    if (this._virtualHeld.has('throttle')) forward = 1;
+    if (this._virtualHeld.has('brake')) forward = -1;
+
+    if (Math.abs(this._virtualMove.forward) > 0.05) {
+      forward = this._virtualMove.forward;
+    }
+    if (Math.abs(this._virtualMove.right) > 0.05) {
+      right = this._virtualMove.right;
+    }
+
     return { forward, right };
   }
 
@@ -88,6 +171,7 @@ export class InputManager {
 
   endFrame() {
     this._justPressed.clear();
+    this._virtualPressed.clear();
   }
 
   dispose() {

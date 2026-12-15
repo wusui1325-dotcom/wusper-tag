@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 
 /**
- * Dual-mode third-person follow camera supporting on-foot and vehicle modes,
- * smooth damping, mouse orbit, and zoom.
+ * Dual-mode third-person follow camera supporting on-foot (standing/crouching)
+ * and driving modes, smooth damping, mouse/touch orbit, and zoom.
  */
 export class CameraController {
   constructor(camera) {
@@ -30,7 +30,6 @@ export class CameraController {
       this.distance += (Math.max(minDist, Math.min(maxDist, baseDist)) - this.distance) * Math.min(1, dt * 1.5);
     }
 
-    // Gentle auto-align behind vehicle when driving forward without mouse drag
     if (isDriving && Math.abs(mouse.x) < 0.01 && Math.abs(target.speed ?? 0) > 1.0) {
       const desiredYaw = target.heading + Math.PI;
       let diff = desiredYaw - this.yaw;
@@ -39,7 +38,7 @@ export class CameraController {
       this.yaw += diff * Math.min(1, dt * 2.5);
     }
 
-    const lookHeight = isDriving ? 1.5 : 1.45;
+    const lookHeight = isDriving ? 1.5 : target.crouching ? 1.0 : 1.45;
     const desiredLook = new THREE.Vector3(
       target.position.x,
       target.position.y + lookHeight,

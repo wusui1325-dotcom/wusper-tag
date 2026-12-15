@@ -1,8 +1,10 @@
 <!DOCTYPE html>
-<html lang="zh-Hant">
+<html lang="zh-Hant" data-device="desktop" data-orientation="landscape">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
   <title>Wusper TAG — Open-World Character × Vehicle Framework</title>
   <link rel="stylesheet" href="./styles/main.css" />
   <script type="importmap">
@@ -17,31 +19,48 @@
 <body>
   <div id="viewport"></div>
 
+  <!-- Main HUD Layer -->
   <div id="hud" aria-live="polite">
     <header class="hud-top">
-      <div class="brand">
-        <span class="brand-dot"></span>
-        <span class="brand-name">WUSPER TAG</span>
-        <span class="brand-tag">FRAMEWORK v0.1</span>
+      <!-- Circular Radar Minimap (圓形小地圖) -->
+      <div class="hud-left-group">
+        <div class="minimap-shell" aria-label="圓形小地圖">
+          <canvas id="minimap-canvas"></canvas>
+          <span id="minimap-north" class="minimap-north">N</span>
+        </div>
+        <div class="status-pills">
+          <span id="hud-mode" class="badge badge-foot">ON FOOT</span>
+          <span id="hud-coords" class="mono">X 0 · Z 0</span>
+          <span id="hud-fps" class="mono">60 FPS</span>
+        </div>
       </div>
-      <div class="status-group">
-        <span id="hud-mode" class="badge badge-foot">ON FOOT</span>
-        <span id="hud-coords" class="mono">X 0.0 · Z 0.0</span>
-        <span id="hud-fps" class="mono">60 FPS</span>
+
+      <!-- Top-Right Utility Actions: Backpack (背包) & Settings (設定) -->
+      <div class="hud-right-group">
+        <button id="btn-backpack" type="button" class="util-btn" aria-label="背包">
+          <span class="util-icon">🎒</span>
+          <span class="util-label">背包</span>
+        </button>
+        <button id="btn-settings" type="button" class="util-btn" aria-label="設定">
+          <span class="util-icon">⚙️</span>
+          <span class="util-label">設定</span>
+        </button>
       </div>
     </header>
 
+    <!-- Desktop Contextual Prompt -->
     <div id="hud-prompt" class="prompt hidden">
       <kbd>F</kbd> <span id="hud-prompt-text">Enter Vehicle</span>
     </div>
 
     <footer class="hud-bottom">
       <div class="controls-hint">
-        <span><kbd>WASD</kbd> Move / Drive</span>
-        <span><kbd>Shift</kbd> Sprint</span>
-        <span><kbd>Space</kbd> Jump / Brake</span>
-        <span><kbd>F</kbd> Enter / Exit Vehicle</span>
-        <span><kbd>Drag</kbd> Camera</span>
+        <span><kbd>WASD</kbd> 移動 / 駕駛</span>
+        <span><kbd>Shift</kbd> 奔跑</span>
+        <span><kbd>C</kbd> 蹲下</span>
+        <span><kbd>Space</kbd> 跳躍 / 手煞車</span>
+        <span><kbd>J</kbd> 攻擊</span>
+        <span><kbd>F</kbd> 上下車</span>
       </div>
 
       <div id="hud-speedometer" class="speedometer hidden">
@@ -50,6 +69,146 @@
       </div>
     </footer>
   </div>
+
+  <!-- Mobile & Tablet Ergonomic Touch Layer -->
+  <div id="touch-layer" class="touch-layer" aria-label="觸控操作介面">
+    <!-- Left-Half Floating/Follow Joystick Zone (隨動移動鍵) -->
+    <div id="touch-joystick-zone" class="touch-joystick-zone">
+      <div id="joystick-base" class="joystick-base">
+        <span id="joystick-sprint-lock" class="joystick-sprint-hint">▲ 奔跑</span>
+        <div id="joystick-knob" class="joystick-knob"></div>
+      </div>
+    </div>
+
+    <!-- Right-Half Camera Orbit Zone -->
+    <div id="touch-look-zone" class="touch-look-zone"></div>
+
+    <!-- Left-Inner Thumb Comfort Button: Sprint (奔跑) -->
+    <button id="btn-sprint" type="button" class="touch-btn btn-sprint" aria-label="奔跑">
+      <span class="t-icon">⚡</span>
+      <span class="t-label">奔跑</span>
+    </button>
+
+    <!-- Right-Thumb Comfort Zone: On-Foot Radial Arc -->
+    <div id="cluster-onfoot" class="right-thumb-cluster">
+      <button id="btn-attack" type="button" class="touch-btn btn-primary btn-attack" aria-label="攻擊">
+        <span class="t-icon">👊</span>
+        <span class="t-label">攻擊</span>
+      </button>
+
+      <button id="btn-jump" type="button" class="touch-btn btn-jump" aria-label="跳躍">
+        <span class="t-icon">⬆</span>
+        <span class="t-label">跳躍</span>
+      </button>
+
+      <button id="btn-crouch" type="button" class="touch-btn btn-crouch" aria-label="蹲下">
+        <span class="t-icon">⬇</span>
+        <span class="t-label">蹲下</span>
+      </button>
+
+      <button id="btn-wheel" type="button" class="touch-btn btn-wheel" aria-label="切換裝備輪盤">
+        <span id="btn-wheel-icon" class="t-icon">✊</span>
+        <span id="btn-wheel-label" class="t-label">裝備</span>
+      </button>
+    </div>
+
+    <!-- Right-Thumb Comfort Zone: Driving Mode Cluster -->
+    <div id="cluster-driving" class="right-thumb-cluster hidden">
+      <button id="btn-throttle" type="button" class="touch-btn btn-primary btn-throttle" aria-label="油門">
+        <span class="t-icon">▲</span>
+        <span class="t-label">油門</span>
+      </button>
+
+      <button id="btn-brake" type="button" class="touch-btn btn-brake" aria-label="煞車倒車">
+        <span class="t-icon">▼</span>
+        <span class="t-label">煞車</span>
+      </button>
+
+      <button id="btn-handbrake" type="button" class="touch-btn btn-handbrake" aria-label="手煞車">
+        <span class="t-icon">🅿</span>
+        <span class="t-label">手煞</span>
+      </button>
+    </div>
+
+    <!-- Contextual Interact Button (互動 / 上車 / 下車) — Elevated Inner-Right Comfort Zone -->
+    <button id="btn-interact" type="button" class="touch-btn btn-interact" aria-label="互動">
+      <span class="t-icon">✋</span>
+      <span id="btn-interact-label" class="t-label">互動</span>
+    </button>
+  </div>
+
+  <!-- Radial Equipment Wheel Overlay (切換裝備輪盤) -->
+  <div id="equip-wheel-overlay" class="wheel-overlay hidden" role="dialog" aria-label="切換裝備輪盤">
+    <div class="wheel-container">
+      <div id="equip-wheel-ring" class="wheel-ring"></div>
+      <div id="equip-wheel-center" class="wheel-center">徒手</div>
+    </div>
+  </div>
+
+  <!-- Backpack Modal (背包框架) -->
+  <div id="modal-backpack" class="modal-backdrop hidden" role="dialog" aria-label="背包">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2>🎒 背包</h2>
+        <button type="button" class="modal-close" data-close-modal aria-label="關閉">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="modal-row">
+          <span class="muted">目前裝備</span>
+          <strong id="backpack-equipped">✊ 徒手</strong>
+        </div>
+        <div class="inventory-grid">
+          <div class="inv-slot is-filled"><span>✊</span><small>徒手</small></div>
+          <div class="inv-slot is-filled"><span>🔑</span><small>車鑰匙</small></div>
+          <div class="inv-slot"><span>—</span><small>空槽</small></div>
+          <div class="inv-slot"><span>—</span><small>空槽</small></div>
+          <div class="inv-slot"><span>—</span><small>空槽</small></div>
+          <div class="inv-slot"><span>—</span><small>空槽</small></div>
+          <div class="inv-slot"><span>—</span><small>空槽</small></div>
+          <div class="inv-slot"><span>—</span><small>空槽</small></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings Modal (設定框架) -->
+  <div id="modal-settings" class="modal-backdrop hidden" role="dialog" aria-label="設定">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2>⚙️ 設定</h2>
+        <button type="button" class="modal-close" data-close-modal aria-label="關閉">✕</button>
+      </div>
+      <div class="modal-body">
+        <label class="setting-item">
+          <span>介面適配模式</span>
+          <select id="setting-layout-mode">
+            <option value="auto">自動偵測</option>
+            <option value="mobile">手機端佈局</option>
+            <option value="tablet">平板端獨立佈局</option>
+            <option value="desktop">桌面端佈局</option>
+          </select>
+        </label>
+
+        <label class="setting-item">
+          <span>視角靈敏度 <strong id="setting-sensitivity-val">1.0x</strong></span>
+          <input id="setting-sensitivity" type="range" min="0.4" max="2.2" step="0.1" value="1.0" />
+        </label>
+
+        <label class="setting-item setting-toggle">
+          <span>隨動移動搖桿</span>
+          <input id="setting-floating-joy" type="checkbox" checked />
+        </label>
+
+        <label class="setting-item setting-toggle">
+          <span>小地圖跟隨視角旋轉</span>
+          <input id="setting-minimap-rotate" type="checkbox" checked />
+        </label>
+      </div>
+    </div>
+  </div>
+
+  <!-- Portrait Orientation Hint (non-blocking) -->
+  <div class="portrait-hint" aria-hidden="true">建議橫向握持裝置以獲得最佳雙手舒適操作區</div>
 
   <script type="module" src="./src/main.js"></script>
 </body>

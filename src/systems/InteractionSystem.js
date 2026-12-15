@@ -19,7 +19,7 @@ export class InteractionSystem {
   }
 
   update(input) {
-    const interactPressed = input.wasPressed('KeyF') || input.wasPressed('KeyE');
+    const interactPressed = input.wasActionPressed('interact');
 
     if (this.player.inVehicle) {
       this.nearbyVehicle = null;
@@ -29,7 +29,6 @@ export class InteractionSystem {
       return;
     }
 
-    // Find closest vehicle within interaction radius
     let closest = null;
     let bestDist = Infinity;
     for (const v of this.vehicles) {
@@ -48,6 +47,7 @@ export class InteractionSystem {
 
   _enterVehicle(vehicle) {
     this.player.inVehicle = vehicle;
+    this.player.crouching = false;
     this.player.setVisible(false);
     vehicle.driver = this.player;
     this.events.emit('mode:changed', { mode: 'DRIVING', vehicle });

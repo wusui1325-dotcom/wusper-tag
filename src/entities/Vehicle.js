@@ -11,8 +11,8 @@ export class Vehicle extends Entity {
     this.collision = collision;
 
     this.radius = options.radius ?? 1.85;
-    this.maxSpeed = options.maxSpeed ?? 34;       // m/s (~122 km/h)
-    this.maxReverse = options.maxReverse ?? 12;   // m/s
+    this.maxSpeed = options.maxSpeed ?? 34;
+    this.maxReverse = options.maxReverse ?? 12;
     this.acceleration = options.acceleration ?? 22;
     this.brakeForce = options.brakeForce ?? 32;
     this.drag = options.drag ?? 3.2;
@@ -69,7 +69,6 @@ export class Vehicle extends Entity {
       this.root.add(wheel);
     }
 
-    // Headlights (+Z front) & taillights (-Z rear)
     for (const sx of [-0.65, 0.65]) {
       const head = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.14, 0.08), lightMat);
       head.position.set(sx, 0.72, 2.21);
@@ -93,30 +92,28 @@ export class Vehicle extends Entity {
   update(dt, input) {
     if (this.driver && input) {
       const { forward, right } = input.getMoveAxes();
-      const handbrake = input.isDown('Space');
+      const handbrake = input.isActionDown('handbrake');
 
       if (handbrake) {
         this.speed *= Math.max(0, 1 - dt * 6.0);
-      } else if (forward > 0) {
+      } else if (forward > 0.05) {
         const accel = this.speed < 0 ? this.brakeForce : this.acceleration;
-        this.speed = Math.min(this.maxSpeed, this.speed + accel * dt);
-      } else if (forward < 0) {
+        this.speed = Math.min(this.maxSpeed, this.speed + accel * Math.min(1, forward) * dt);
+      } else if (forward < -0.05) {
         const decel = this.speed > 0 ? this.brakeForce : this.acceleration * 0.7;
-        this.speed = Math.max(-this.maxReverse, this.speed - decel * dt);
+        this.speed = Math.max(-this.maxReverse, this.speed - decel * Math.min(1, -forward) * dt);
       } else {
-        // Natural rolling resistance
         const sign = Math.sign(this.speed);
         const mag = Math.max(0, Math.abs(this.speed) - this.drag * dt);
         this.speed = sign * mag;
       }
 
-      if (Math.abs(this.speed) > 0.25 && right !== 0) {
+      if (Math.abs(this.speed) > 0.25 && Math.abs(right) > 0.05) {
         const speedFactor = Math.min(1, Math.abs(this.speed) / 6);
         const dir = this.speed >= 0 ? 1 : -1;
         this.heading -= right * this.turnRate * speedFactor * dir * dt;
       }
     } else {
-      // Coast to a stop when unoccupied
       const sign = Math.sign(this.speed);
       const mag = Math.max(0, Math.abs(this.speed) - this.drag * 2.5 * dt);
       this.speed = sign * mag;

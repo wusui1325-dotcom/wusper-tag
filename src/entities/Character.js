@@ -3,21 +3,27 @@ import { Entity } from './Entity.js';
 
 /**
  * Third-person on-foot character controller.
- * Supports camera-relative movement, sprint, jump, and mounting/dismounting vehicles.
+ * Supports walk, sprint, crouch, jump, attack action hook, and vehicle mounting.
  */
 export class Character extends Entity {
-  constructor(id = 'player', collision) {
+  constructor(id = 'player', collision, events) {
     super(id);
     this.collision = collision;
+    this.events = events;
 
     this.radius = 0.45;
     this.walkSpeed = 6.0;
     this.sprintSpeed = 10.5;
+    this.crouchSpeed = 3.2;
     this.jumpSpeed = 7.2;
     this.gravity = 20.0;
     this.grounded = true;
+    this.crouching = false;
+    this.sprinting = false;
     this.yaw = 0;
     this.inVehicle = null;
+    this.equippedSlot = 'unarmed';
+    this._attackTimer = 0;
 
     this._buildPlaceholderMesh();
   }
@@ -27,45 +33,80 @@ export class Character extends Entity {
     const headMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.4 });
     const visorMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.2 });
 
-    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.32, 0.72, 6, 12), bodyMat);
-    torso.position.y = 0.92;
-    torso.castShadow = true;
-    this.root.add(torso);
+    this._visualGroup = new THREE.Group();
+    this.root.add(this._visualGroup);
 
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.24, 14, 14), headMat);
-    head.position.y = 1.66;
-    head.castShadow = true;
-    this.root.add(head);
+    this._torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.32, 0.72, 6, 12), bodyMat);
+    this._torso.position.y = 0.92;
+    this._torso.castShadow = true;
+    this._visualGroup.add(this._torso);
 
-    // Facing indicator (+Z forward in local space)
-    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.1, 0.12), visorMat);
-    visor.position.set(0, 1.68, 0.2);
-    this.root.add(visor);
+    this._head = new THREE.Mesh(new THREE.SphereGeometry(0.24, 14, 14), headMat);
+    this._head.position.y = 1.66;
+    this._head.castShadow = true;
+    this._visualGroup.add(this._head);
+
+    this._visor = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.1, 0.12), visorMat);
+    this._visor.position.set(0, 1.68, 0.2);
+    this._visualGroup.add(this._visor);
   }
 
   setVisible(visible) {
     this.root.visible = visible;
   }
 
+  toggleCrouch() {
+    this.crouching = !this.crouching;
+    this.events?.emit('character:crouch', { crouching: this.crouching });
+  }
+
+  triggerAttack() {
+    if (this._attackTimer > 0) return;
+    this._attackTimer = 0.28;
+    this.events?.emit('action:attack', {
+      entity: this,
+      equipped: this.equippedSlot,
+      position: this.position.clone(),
+      yaw: this.yaw,
+    });
+  }
+
   update(dt, input, cameraYaw) {
     if (this.inVehicle) return;
 
+    if (input.wasActionPressed('crouch')) {
+      this.toggleCrouch();
+    }
+
+    if (input.wasActionPressed('attack')) {
+      this.triggerAttack();
+    }
+
     const { forward, right } = input.getMoveAxes();
-    const sprinting = input.isDown('ShiftLeft') || input.isDown('ShiftRight');
-    const speed = sprinting ? this.sprintSpeed : this.walkSpeed;
+    const wantsSprint = input.isActionDown('sprint');
+    if (wantsSprint && this.crouching) {
+      this.crouching = false;
+      this.events?.emit('character:crouch', { crouching: false });
+    }
+    this.sprinting = wantsSprint && (Math.abs(forward) > 0.1 || Math.abs(right) > 0.1);
+
+    const speed = this.crouching
+      ? this.crouchSpeed
+      : this.sprinting
+      ? this.sprintSpeed
+      : this.walkSpeed;
 
     let moveX = 0;
     let moveZ = 0;
-    if (forward !== 0 || right !== 0) {
-      const len = Math.hypot(forward, right);
-      const nf = forward / len;
-      const nr = right / len;
+    const mag = Math.min(1, Math.hypot(forward, right));
+    if (mag > 0.05) {
+      const nf = forward / Math.max(Math.hypot(forward, right), 1e-5);
+      const nr = right / Math.max(Math.hypot(forward, right), 1e-5);
 
-      // Camera forward on XZ plane
       const sinY = Math.sin(cameraYaw);
       const cosY = Math.cos(cameraYaw);
-      moveX = (-sinY * nf + cosY * nr) * speed;
-      moveZ = (-cosY * nf - sinY * nr) * speed;
+      moveX = (-sinY * nf + cosY * nr) * speed * mag;
+      moveZ = (-cosY * nf - sinY * nr) * speed * mag;
 
       const targetYaw = Math.atan2(moveX, moveZ);
       let diff = targetYaw - this.yaw;
@@ -75,7 +116,11 @@ export class Character extends Entity {
       this.rotation.y = this.yaw;
     }
 
-    if (this.grounded && input.wasPressed('Space')) {
+    if (this.grounded && input.wasActionPressed('jump')) {
+      if (this.crouching) {
+        this.crouching = false;
+        this.events?.emit('character:crouch', { crouching: false });
+      }
       this.velocity.y = this.jumpSpeed;
       this.grounded = false;
     }
@@ -90,6 +135,20 @@ export class Character extends Entity {
       this.position.y = 0;
       this.velocity.y = 0;
       this.grounded = true;
+    }
+
+    // Visual stance & attack feedback for placeholder mesh
+    if (this._visualGroup) {
+      const targetScaleY = this.crouching ? 0.68 : 1.0;
+      this._visualGroup.scale.y += (targetScaleY - this._visualGroup.scale.y) * Math.min(1, dt * 14);
+
+      if (this._attackTimer > 0) {
+        this._attackTimer = Math.max(0, this._attackTimer - dt);
+        const pulse = Math.sin((this._attackTimer / 0.28) * Math.PI);
+        this._visualGroup.position.z = pulse * 0.35;
+      } else {
+        this._visualGroup.position.z = 0;
+      }
     }
 
     if (this.collision) {
