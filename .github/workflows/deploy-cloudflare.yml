@@ -23,6 +23,7 @@ jobs:
           mkdir -p dist
           cp index.html dist/
           cp -r styles src dist/
+          if [ -d assets ]; then cp -r assets dist/; fi
 
       - name: Publish to Cloudflare Pages
         uses: cloudflare/wrangler-action@v3
