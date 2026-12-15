@@ -22,8 +22,9 @@ export function buildSfLandmarks(root, latLonToWorld, textures) {
 
     const concreteMat = new THREE.MeshStandardMaterial({
       map: stonePBR.map,
-      bumpMap: stonePBR.bumpMap,
-      bumpScale: 0.12,
+      normalMap: stonePBR.normalMap,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      roughnessMap: stonePBR.roughnessMap,
       color: 0xe6e2da,
       roughness: 0.62,
       metalness: 0.1,
@@ -70,8 +71,9 @@ export function buildSfLandmarks(root, latLonToWorld, textures) {
 
     const towerMat = new THREE.MeshStandardMaterial({
       map: glassPBR.map,
-      bumpMap: glassPBR.bumpMap,
-      bumpScale: 0.1,
+      normalMap: glassPBR.normalMap,
+      normalScale: new THREE.Vector2(0.9, 0.9),
+      envMapIntensity: 1.6,
       roughnessMap: glassPBR.roughnessMap,
       color: 0xcce0f5,
       roughness: 0.24,
@@ -107,6 +109,8 @@ export function buildSfLandmarks(root, latLonToWorld, textures) {
 
     const sandstoneMat = new THREE.MeshStandardMaterial({
       map: stonePBR.map,
+      normalMap: stonePBR.normalMap,
+      normalScale: new THREE.Vector2(0.8, 0.8),
       color: 0xd8cfc0,
       roughness: 0.78,
     });

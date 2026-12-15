@@ -12,3 +12,6 @@
 
 /assets/models/*
   Cache-Control: public, max-age=31536000, immutable
+
+/assets/textures/*
+  Cache-Control: public, max-age=31536000, immutable

@@ -1,14 +1,14 @@
 import * as THREE from 'three';
 import { Sky } from 'three/addons/objects/Sky.js';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { CityTextures } from './CityTextures.js?v=20261215c';
-import { TileStreamer } from './TileStreamer.js?v=20261215c';
-import { buildSfLandmarks } from './SfLandmarks.js?v=20261215c';
+import { CityTextures } from './CityTextures.js?v=20261215d';
+import { TileStreamer } from './TileStreamer.js?v=20261215d';
+import { buildSfLandmarks } from './SfLandmarks.js?v=20261215d';
 
 /**
  * Open-world 1:1 Photorealistic San Francisco City Manager:
- * - Physically-based Preetham/Hosek atmospheric Sky + golden California sun
- * - Sky-baked PMREM environment map for realistic glass tower & Tesla clearcoat reflections
+ * - Real 32-bit photographed HDRI sky (sf_sky_1k.hdr) for true cloud skybox & physical IBL reflections
  * - Streams 1:1 Esri satellite orthophotos + OpenFreeMap buildings + iconic SF landmarks
  */
 export class WorldManager {
@@ -28,40 +28,57 @@ export class WorldManager {
 
     buildSfLandmarks(this.root, (lat, lon) => this.latLonToWorld(lat, lon), this.textures);
 
-    this._setupPhysicalSkyAndEnvironment(renderer);
+    this._setupPhysicalSkyAndHDRI(renderer);
     this._setupLights();
   }
 
-  _setupPhysicalSkyAndEnvironment(renderer) {
+  _setupPhysicalSkyAndHDRI(renderer) {
+    // Instant physical sky fallback while 1.4 MB real photographed HDRI streams in
     this.sky = new Sky();
     this.sky.scale.setScalar(3000);
     this.scene.add(this.sky);
 
     const uniforms = this.sky.material.uniforms;
-    uniforms.turbidity.value = 3.2;
-    uniforms.rayleigh.value = 1.6;
-    uniforms.mieCoefficient.value = 0.0045;
+    uniforms.turbidity.value = 3.0;
+    uniforms.rayleigh.value = 1.5;
+    uniforms.mieCoefficient.value = 0.004;
     uniforms.mieDirectionalG.value = 0.82;
 
-    const phi = THREE.MathUtils.degToRad(90 - 28); // Golden California afternoon sun
+    const phi = THREE.MathUtils.degToRad(90 - 30);
     const theta = THREE.MathUtils.degToRad(138);
     this._sunDir = new THREE.Vector3().setFromSphericalCoords(1, phi, theta);
     uniforms.sunPosition.value.copy(this._sunDir);
 
-    this.scene.fog = new THREE.FogExp2(0xcbdbe8, 0.00058);
+    this.scene.fog = new THREE.FogExp2(0xcbdbe8, 0.00052);
 
     if (renderer) {
       const pmrem = new THREE.PMREMGenerator(renderer);
-      const envScene = new RoomEnvironment();
-      const skyClone = new Sky();
-      skyClone.scale.setScalar(100);
-      skyClone.material.uniforms.turbidity.value = 3.2;
-      skyClone.material.uniforms.rayleigh.value = 1.6;
-      skyClone.material.uniforms.sunPosition.value.copy(this._sunDir);
-      envScene.add(skyClone);
-      this.scene.environment = pmrem.fromScene(envScene, 0.04).texture;
-      this.scene.environmentIntensity = 0.85;
-      pmrem.dispose();
+      pmrem.compileEquirectangularShader();
+      this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+      this.scene.environmentIntensity = 0.9;
+
+      // Load real photographed 32-bit sunlit sky HDRI for true cloud reflections & skybox
+      new RGBELoader().load(
+        './assets/textures/sf_sky_1k.hdr',
+        (hdrTex) => {
+          hdrTex.mapping = THREE.EquirectangularReflectionMapping;
+          const envRT = pmrem.fromEquirectangular(hdrTex);
+          this.scene.background = hdrTex;
+          this.scene.backgroundBlurriness = 0.02;
+          this.scene.backgroundIntensity = 1.05;
+          this.scene.environment = envRT.texture;
+          this.scene.environmentIntensity = 1.1;
+          if (this.sky) {
+            this.scene.remove(this.sky);
+            this.sky = null;
+          }
+          pmrem.dispose();
+        },
+        undefined,
+        () => {
+          pmrem.dispose();
+        }
+      );
     }
   }
 
@@ -78,14 +95,14 @@ export class WorldManager {
   }
 
   _setupLights() {
-    const hemi = new THREE.HemisphereLight(0xdbeafe, 0x4b5563, 0.85);
+    const hemi = new THREE.HemisphereLight(0xdbeafe, 0x4b5563, 0.72);
     this.scene.add(hemi);
 
     const isTouch = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
     const shadowRes = isTouch ? 1024 : 2048;
 
     this.sunOffset = this._sunDir.clone().multiplyScalar(240);
-    this.sun = new THREE.DirectionalLight(0xfff4e0, 2.0);
+    this.sun = new THREE.DirectionalLight(0xfff5e4, 2.1);
     this.sun.position.copy(this.sunOffset);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(shadowRes, shadowRes);

@@ -9,8 +9,8 @@ const ORIGIN_CIRCUM = Math.PI * EARTH_RADIUS;
 /**
  * Dynamic 1:1 Photorealistic San Francisco Tile Streamer:
  * - Real 1:1 Esri World Imagery aerial orthophoto ground & rooftop textures (4x4 Z16 stitched per Z14 tile)
- * - Real 1:1 OpenFreeMap vector buildings with 5 paired-PBR SF architectural facade styles + real aerial roofs
- * - Continuous miter-joined PBR roads with bump maps + instanced 3D streetlights, trees, and rooftop HVAC units
+ * - Real photographed PBR asphalt roads, concrete curbs/sidewalks, and 5 SF architectural facade sets
+ * - 3D raised granite curbs, traffic signal poles, curved-arm SF streetlamps, multi-cluster trees & rooftop HVAC
  */
 export class TileStreamer {
   constructor(root, collision, textures, options = {}) {
@@ -42,79 +42,172 @@ export class TileStreamer {
   _initSharedMaterialsAndProps() {
     const majorPBR = this.textures.getAsphaltRoadPBR();
     const minorPBR = this.textures.getMinorRoadPBR();
+    const servicePBR = this.textures.getServiceRoadPBR();
+    const sidewalkPBR = this.textures.getSidewalkPBR();
 
-    const makeFacadeMat = (style, roughness, metalness, bumpScale) => {
+    const makeFacadeMat = (style, roughness, metalness, normalStrength, envIntensity) => {
       const pbr = this.textures.getFacadePBR(style);
       return new THREE.MeshStandardMaterial({
         map: pbr.map,
-        bumpMap: pbr.bumpMap,
-        bumpScale,
+        normalMap: pbr.normalMap,
+        normalScale: new THREE.Vector2(normalStrength, normalStrength),
         roughnessMap: pbr.roughnessMap,
         roughness,
         metalness,
+        envMapIntensity: envIntensity,
         vertexColors: true,
       });
     };
 
     this.mats = {
       groundFallback: new THREE.MeshStandardMaterial({
-        map: this.textures.getSidewalk(),
-        roughness: 0.92,
+        map: sidewalkPBR.map,
+        normalMap: sidewalkPBR.normalMap,
+        normalScale: new THREE.Vector2(0.45, 0.45),
+        roughnessMap: sidewalkPBR.roughnessMap,
+        roughness: 0.95,
+      }),
+      curb: new THREE.MeshStandardMaterial({
+        map: sidewalkPBR.map,
+        normalMap: sidewalkPBR.normalMap,
+        normalScale: new THREE.Vector2(0.55, 0.55),
+        roughnessMap: sidewalkPBR.roughnessMap,
+        color: 0xc8ccd2,
+        roughness: 0.88,
+        metalness: 0.04,
       }),
       water: new THREE.MeshStandardMaterial({
         color: 0x0d4f78,
-        roughness: 0.14,
-        metalness: 0.42,
+        roughness: 0.10,
+        metalness: 0.48,
+        envMapIntensity: 1.5,
         transparent: true,
-        opacity: 0.86,
+        opacity: 0.88,
       }),
       majorRoad: new THREE.MeshStandardMaterial({
         map: majorPBR.map,
-        bumpMap: majorPBR.bumpMap,
-        bumpScale: 0.04,
-        roughness: 0.84,
+        normalMap: majorPBR.normalMap,
+        normalScale: new THREE.Vector2(0.8, 0.8),
+        roughnessMap: majorPBR.roughnessMap,
+        roughness: 0.95,
+        metalness: 0.05,
+        envMapIntensity: 0.75,
         polygonOffset: true,
         polygonOffsetFactor: -2,
         polygonOffsetUnits: -2,
       }),
       minorRoad: new THREE.MeshStandardMaterial({
         map: minorPBR.map,
-        bumpMap: minorPBR.bumpMap,
-        bumpScale: 0.03,
-        roughness: 0.87,
+        normalMap: minorPBR.normalMap,
+        normalScale: new THREE.Vector2(0.7, 0.7),
+        roughnessMap: minorPBR.roughnessMap,
+        roughness: 0.96,
+        metalness: 0.04,
+        envMapIntensity: 0.7,
         polygonOffset: true,
         polygonOffsetFactor: -1,
         polygonOffsetUnits: -1,
       }),
       serviceRoad: new THREE.MeshStandardMaterial({
-        map: this.textures.getServiceRoad(),
-        roughness: 0.92,
+        map: servicePBR.map,
+        normalMap: servicePBR.normalMap,
+        normalScale: new THREE.Vector2(0.65, 0.65),
+        roughnessMap: servicePBR.roughnessMap,
+        roughness: 0.98,
+        metalness: 0.03,
       }),
-      skyscraper: makeFacadeMat('skyscraper', 0.32, 0.55, 0.14),
-      midGlass: makeFacadeMat('midGlass', 0.45, 0.35, 0.16),
-      beauxArts: makeFacadeMat('beauxArts', 0.82, 0.06, 0.2),
-      brickCommercial: makeFacadeMat('brickCommercial', 0.86, 0.04, 0.22),
-      sfVictorian: makeFacadeMat('sfVictorian', 0.84, 0.04, 0.18),
-      lampPole: new THREE.MeshStandardMaterial({ color: 0x1e242c, roughness: 0.45, metalness: 0.72 }),
-      lampBulb: new THREE.MeshStandardMaterial({ color: 0xfff5d6, emissive: 0xffe4a0, emissiveIntensity: 0.55 }),
-      treeTrunk: new THREE.MeshStandardMaterial({ color: 0x4b382a, roughness: 0.94 }),
-      treeCanopy: new THREE.MeshStandardMaterial({ color: 0x2d5a34, roughness: 0.88 }),
-      roofHvac: new THREE.MeshStandardMaterial({ color: 0x7c8694, roughness: 0.65, metalness: 0.35 }),
+      // Paired photographed PBR architectural materials (roughnessMap drives glass=0.07 vs stone/brick=0.85)
+      skyscraper: makeFacadeMat('skyscraper', 1.0, 0.52, 0.9, 1.55),
+      midGlass: makeFacadeMat('midGlass', 1.0, 0.32, 0.95, 1.3),
+      beauxArts: makeFacadeMat('beauxArts', 1.0, 0.08, 1.15, 0.9),
+      brickCommercial: makeFacadeMat('brickCommercial', 1.0, 0.06, 1.2, 0.85),
+      sfVictorian: makeFacadeMat('sfVictorian', 1.0, 0.06, 1.05, 0.85),
+      lampPole: new THREE.MeshStandardMaterial({ color: 0x262d36, roughness: 0.38, metalness: 0.78 }),
+      lampBulb: new THREE.MeshStandardMaterial({ color: 0xfff5d6, emissive: 0xffe4a0, emissiveIntensity: 0.65 }),
+      signalBox: new THREE.MeshStandardMaterial({ color: 0x181c22, roughness: 0.45, metalness: 0.6 }),
+      signalLens: new THREE.MeshStandardMaterial({ color: 0x22c55e, emissive: 0x16a34a, emissiveIntensity: 1.4 }),
+      treeTrunk: new THREE.MeshStandardMaterial({ color: 0x4a3728, roughness: 0.95 }),
+      treeCanopy: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.84, metalness: 0.02 }),
+      roofHvac: new THREE.MeshStandardMaterial({ color: 0x7c8694, roughness: 0.62, metalness: 0.38 }),
     };
 
-    // Shared instanced geometries for 3D urban scene props
+    // Multi-part authentic curved-arm San Francisco streetlamp
+    const baseGeo = new THREE.CylinderGeometry(0.18, 0.24, 0.95, 8);
+    baseGeo.translate(0, 0.475, 0);
+    const shaftGeo = new THREE.CylinderGeometry(0.085, 0.145, 6.8, 8);
+    shaftGeo.translate(0, 4.3, 0);
+    const armGeo = new THREE.CylinderGeometry(0.055, 0.07, 1.9, 6);
+    armGeo.rotateZ(-Math.PI * 0.42);
+    armGeo.translate(0.92, 7.62, 0);
+    const poleMerged = mergeGeometries([baseGeo, shaftGeo, armGeo].map((g) => (g.index ? g.toNonIndexed() : g)), false);
+    baseGeo.dispose();
+    shaftGeo.dispose();
+    armGeo.dispose();
+
+    const lampHeadGeo = new THREE.BoxGeometry(0.88, 0.14, 0.36);
+    lampHeadGeo.translate(1.85, 7.82, 0);
+
+    // Multi-part 3D Traffic Signal Pole + Mast Arm + Housing
+    const sigPost = new THREE.CylinderGeometry(0.11, 0.16, 6.6, 8);
+    sigPost.translate(0, 3.3, 0);
+    const sigMast = new THREE.CylinderGeometry(0.075, 0.1, 4.6, 6);
+    sigMast.rotateZ(-Math.PI / 2);
+    sigMast.translate(2.3, 6.25, 0);
+    const sigHead1 = new THREE.BoxGeometry(0.36, 1.15, 0.34);
+    sigHead1.translate(3.8, 5.7, 0);
+    const sigHead2 = new THREE.BoxGeometry(0.36, 1.15, 0.34);
+    sigHead2.translate(1.8, 5.7, 0);
+    const signalPoleMerged = mergeGeometries(
+      [sigPost, sigMast, sigHead1, sigHead2].map((g) => (g.index ? g.toNonIndexed() : g)),
+      false
+    );
+    sigPost.dispose();
+    sigMast.dispose();
+    sigHead1.dispose();
+    sigHead2.dispose();
+
+    const sigLens1 = new THREE.BoxGeometry(0.24, 0.24, 0.38);
+    sigLens1.translate(3.8, 5.38, 0);
+    const sigLens2 = new THREE.BoxGeometry(0.24, 0.24, 0.38);
+    sigLens2.translate(1.8, 5.38, 0);
+    const signalLensMerged = mergeGeometries(
+      [sigLens1, sigLens2].map((g) => (g.index ? g.toNonIndexed() : g)),
+      false
+    );
+    sigLens1.dispose();
+    sigLens2.dispose();
+
+    // Organic multi-cluster tree canopy (5 irregular foliage puffs merged)
+    const canopyParts = [
+      [0, 4.5, 0, 1.95],
+      [1.15, 4.0, 0.65, 1.45],
+      [-1.1, 4.1, 0.55, 1.5],
+      [0.35, 3.9, -1.15, 1.5],
+      [-0.45, 5.4, -0.2, 1.35],
+    ].map(([cx, cy, cz, r]) => {
+      const g = new THREE.IcosahedronGeometry(r, 1);
+      g.scale(1.05, 0.85, 1.0);
+      g.translate(cx, cy, cz);
+      return g.index ? g.toNonIndexed() : g;
+    });
+    const canopyMerged = mergeGeometries(canopyParts, false);
+    canopyParts.forEach((g) => g.dispose());
+
+    const trunkGeo = new THREE.CylinderGeometry(0.16, 0.28, 3.4, 7);
+    trunkGeo.translate(0, 1.7, 0);
+
+    const hvacGeo = new THREE.BoxGeometry(3.2, 1.8, 2.4);
+    hvacGeo.translate(0, 0.9, 0);
+
     this._propGeos = {
-      pole: new THREE.CylinderGeometry(0.11, 0.16, 7.2, 6),
-      lampHead: new THREE.BoxGeometry(1.1, 0.18, 0.42),
-      trunk: new THREE.CylinderGeometry(0.18, 0.28, 3.2, 6),
-      canopy: new THREE.DodecahedronGeometry(2.3, 1),
-      hvac: new THREE.BoxGeometry(3.2, 1.8, 2.4),
+      pole: poleMerged,
+      lampHead: lampHeadGeo,
+      signalPole: signalPoleMerged,
+      signalLens: signalLensMerged,
+      trunk: trunkGeo,
+      canopy: canopyMerged,
+      hvac: hvacGeo,
     };
-    this._propGeos.pole.translate(0, 3.6, 0);
-    this._propGeos.lampHead.translate(0.45, 7.15, 0);
-    this._propGeos.trunk.translate(0, 1.6, 0);
-    this._propGeos.canopy.translate(0, 4.4, 0);
-    this._propGeos.hvac.translate(0, 0.9, 0);
   }
 
   async _resolveTileTemplate() {
@@ -301,10 +394,13 @@ export class TileStreamer {
     const group = new THREE.Group();
     group.name = `Tile_${key}`;
 
-    // Per-tile materials receiving the real 1:1 Esri aerial orthophoto texture
+    const sidewalkPBR = this.textures.getSidewalkPBR();
+    // Per-tile materials receiving the real 1:1 Esri aerial orthophoto texture + real concrete micro-normal
     const groundMat = new THREE.MeshStandardMaterial({
-      map: this.textures.getSidewalk(),
-      color: 0xb8c0ca,
+      map: sidewalkPBR.map,
+      normalMap: sidewalkPBR.normalMap,
+      normalScale: new THREE.Vector2(0.32, 0.32),
+      color: 0xc2c8d0,
       roughness: 0.92,
       metalness: 0.02,
     });
@@ -349,11 +445,12 @@ export class TileStreamer {
     this._extractParksForMinimapAndTrees(vt.layers.park, toWorld, toMini, mCtx, treePositions);
     this._extractParksForMinimapAndTrees(vt.layers.landcover, toWorld, toMini, mCtx, treePositions, (p) => p.class === 'grass' || p.class === 'wood');
 
-    // 3. Real 1:1 PBR Roads + Streetlights along real curbs
+    // 3. Real 1:1 PBR Roads + 3D Raised Curbs + Curved-Arm Streetlamps + Traffic Signals + Street Trees
     const lampTransforms = [];
-    this._extractRoadsLayer(vt.layers.transportation, toWorld, toMini, mCtx, group, lampTransforms);
+    const signalTransforms = [];
+    this._extractRoadsLayer(vt.layers.transportation, toWorld, toMini, mCtx, group, lampTransforms, signalTransforms, treePositions);
 
-    // 4. Real 1:1 Buildings (Paired PBR Facades + Real Aerial Satellite Rooftops + HVAC props)
+    // 4. Real 1:1 Buildings (Photographed PBR Facades + Real Aerial Satellite Rooftops + HVAC props)
     const hvacPositions = [];
     const tilePolygons = this._extractBuildingsLayer(
       vt.layers.building,
@@ -367,8 +464,8 @@ export class TileStreamer {
     );
     this.collision.setTilePolygons(key, tilePolygons);
 
-    // 5. Instanced 3D Urban Scene Props (streetlights, trees, rooftop HVAC)
-    this._buildInstancedProps(group, lampTransforms, treePositions, hvacPositions);
+    // 5. Instanced 3D Urban Scene Props (streetlights, traffic signals, organic trees, rooftop HVAC)
+    this._buildInstancedProps(group, lampTransforms, signalTransforms, treePositions, hvacPositions);
 
     // 6. Real Street Names
     const streetLabels = [];
@@ -480,7 +577,6 @@ export class TileStreamer {
       mCtx.closePath();
       mCtx.fill();
 
-      // Scatter natural 3D trees along park perimeter & interior
       const cx = sumX / outer.length;
       const cz = sumZ / outer.length;
       if (treePositions.length < 220) {
@@ -592,21 +688,63 @@ export class TileStreamer {
     return nonIndexed;
   }
 
-  _extractRoadsLayer(layer, toWorld, toMini, mCtx, group, lampTransforms) {
+  /**
+   * Builds 3D raised granite sidewalk curbs along both sides of a major avenue segment
+   * (trimmed back at intersections so cross-streets stay clean).
+   */
+  _buildCurbSegments(pts, halfW, y) {
+    const curbGeos = [];
+    const curbW = 0.36;
+    const curbH = 0.16;
+    const trim = 6.0;
+
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [x0, z0] = pts[i];
+      const [x1, z1] = pts[i + 1];
+      const dx = x1 - x0;
+      const dz = z1 - z0;
+      const len = Math.hypot(dx, dz);
+      if (len < trim * 2 + 4) continue;
+
+      const usableLen = len - trim * 2;
+      const ux = dx / len;
+      const uz = dz / len;
+      const nx = -uz;
+      const nz = ux;
+      const midX = (x0 + x1) * 0.5;
+      const midZ = (z0 + z1) * 0.5;
+      const yaw = Math.atan2(ux, uz);
+
+      for (const side of [-1, 1]) {
+        const g = new THREE.BoxGeometry(curbW, curbH, usableLen);
+        g.rotateY(yaw);
+        g.translate(
+          midX + nx * side * (halfW + curbW * 0.5),
+          y + curbH * 0.5 - 0.02,
+          midZ + nz * side * (halfW + curbW * 0.5)
+        );
+        curbGeos.push(g.index ? g.toNonIndexed() : g);
+      }
+    }
+    return curbGeos;
+  }
+
+  _extractRoadsLayer(layer, toWorld, toMini, mCtx, group, lampTransforms, signalTransforms, treePositions) {
     if (!layer) return;
     const ext = layer.extent;
 
-    const buckets = { major: [], minor: [], service: [] };
+    const buckets = { major: [], minor: [], service: [], curbs: [] };
+    const signalGrid = new Set();
     const SPEC = {
-      motorway:  { w: 17.5, y:  0.000, bucket: 'major',   miniCol: '#4b5c75', miniW: 3.0, lamps: true },
-      trunk:     { w: 16.0, y: -0.001, bucket: 'major',   miniCol: '#4b5c75', miniW: 2.8, lamps: true },
-      primary:   { w: 14.5, y: -0.002, bucket: 'major',   miniCol: '#46566d', miniW: 2.6, lamps: true },
-      secondary: { w: 13.0, y: -0.004, bucket: 'major',   miniCol: '#3f4d61', miniW: 2.4, lamps: true },
-      busway:    { w: 12.5, y: -0.006, bucket: 'major',   miniCol: '#43536a', miniW: 2.2, lamps: true },
-      tertiary:  { w: 10.5, y: -0.010, bucket: 'minor',   miniCol: '#354357', miniW: 1.9, lamps: false },
-      minor:     { w:  8.5, y: -0.015, bucket: 'minor',   miniCol: '#2b3647', miniW: 1.5, lamps: false },
-      pier:      { w:  9.5, y: -0.018, bucket: 'service', miniCol: '#384659', miniW: 1.6, lamps: false },
-      service:   { w:  5.2, y: -0.025, bucket: 'service', miniCol: '#242e3d', miniW: 1.0, lamps: false },
+      motorway:  { w: 17.5, y:  0.000, bucket: 'major',   miniCol: '#4b5c75', miniW: 3.0, lamps: true,  curbs: true,  signals: false },
+      trunk:     { w: 16.0, y: -0.001, bucket: 'major',   miniCol: '#4b5c75', miniW: 2.8, lamps: true,  curbs: true,  signals: true  },
+      primary:   { w: 14.5, y: -0.002, bucket: 'major',   miniCol: '#46566d', miniW: 2.6, lamps: true,  curbs: true,  signals: true  },
+      secondary: { w: 13.0, y: -0.004, bucket: 'major',   miniCol: '#3f4d61', miniW: 2.4, lamps: true,  curbs: true,  signals: true  },
+      busway:    { w: 12.5, y: -0.006, bucket: 'major',   miniCol: '#43536a', miniW: 2.2, lamps: true,  curbs: false, signals: false },
+      tertiary:  { w: 10.5, y: -0.010, bucket: 'minor',   miniCol: '#354357', miniW: 1.9, lamps: false, curbs: false, signals: false },
+      minor:     { w:  8.5, y: -0.015, bucket: 'minor',   miniCol: '#2b3647', miniW: 1.5, lamps: false, curbs: false, signals: false },
+      pier:      { w:  9.5, y: -0.018, bucket: 'service', miniCol: '#384659', miniW: 1.6, lamps: false, curbs: false, signals: false },
+      service:   { w:  5.2, y: -0.025, bucket: 'service', miniCol: '#242e3d', miniW: 1.0, lamps: false, curbs: false, signals: false },
     };
 
     mCtx.lineCap = 'round';
@@ -642,9 +780,15 @@ export class TileStreamer {
         const ribbon = this._buildRoadRibbon(worldPts, halfW, y, spec.bucket === 'major' ? 22 : 16);
         if (ribbon) buckets[spec.bucket].push(ribbon);
 
-        // Place realistic SF streetlights along major avenue curbs
+        // 3D Raised Granite Curbs along major avenues
+        if (spec.curbs && buckets.curbs.length < 400) {
+          const cg = this._buildCurbSegments(worldPts, halfW, y);
+          for (const g of cg) buckets.curbs.push(g);
+        }
+
+        // Place realistic curved-arm SF streetlamps & boulevard trees along major avenue curbs
         if (spec.lamps && lampTransforms.length < 180) {
-          let distSinceLamp = 18;
+          let distSinceLamp = 16;
           for (let j = 0; j < worldPts.length - 1; j++) {
             const [x0, z0] = worldPts[j];
             const [x1, z1] = worldPts[j + 1];
@@ -655,14 +799,34 @@ export class TileStreamer {
             const nx = -uz, nz = ux;
             const yaw = Math.atan2(nx, nz);
 
-            let t = 42 - distSinceLamp;
-            while (t < segLen && lampTransforms.length < 180) {
-              const px = x0 + ux * t + nx * (halfW + 1.1);
-              const pz = z0 + uz * t + nz * (halfW + 1.1);
-              lampTransforms.push({ x: px, z: pz, yaw: yaw + Math.PI });
-              t += 42;
+            // Traffic signal pole near major intersection start
+            if (spec.signals && signalTransforms.length < 48 && segLen > 24) {
+              const sx = x0 + ux * 6.5 + nx * (halfW + 0.9);
+              const sz = z0 + uz * 6.5 + nz * (halfW + 0.9);
+              const gKey = `${Math.round(sx / 34)}_${Math.round(sz / 34)}`;
+              if (!signalGrid.has(gKey)) {
+                signalGrid.add(gKey);
+                signalTransforms.push({ x: sx, z: sz, yaw: yaw + Math.PI });
+              }
             }
-            distSinceLamp = (distSinceLamp + segLen) % 42;
+
+            let t = 38 - distSinceLamp;
+            while (t < segLen && lampTransforms.length < 180) {
+              const px = x0 + ux * t + nx * (halfW + 0.95);
+              const pz = z0 + uz * t + nz * (halfW + 0.95);
+              lampTransforms.push({ x: px, z: pz, yaw: yaw + Math.PI });
+
+              // Occasional boulevard street tree on opposite sidewalk
+              if (treePositions.length < 280 && (lampTransforms.length % 2 === 0)) {
+                treePositions.push({
+                  x: x0 + ux * t - nx * (halfW + 2.4),
+                  z: z0 + uz * t - nz * (halfW + 2.4),
+                  s: 0.72 + ((lampTransforms.length * 13) % 7) * 0.04,
+                });
+              }
+              t += 38;
+            }
+            distSinceLamp = (distSinceLamp + segLen) % 38;
           }
         }
       }
@@ -672,15 +836,17 @@ export class TileStreamer {
       major: this.mats.majorRoad,
       minor: this.mats.minorRoad,
       service: this.mats.serviceRoad,
+      curbs: this.mats.curb,
     };
 
-    for (const bKey of ['service', 'minor', 'major']) {
+    for (const bKey of ['service', 'minor', 'major', 'curbs']) {
       const list = buckets[bKey];
       if (!list.length) continue;
       const merged = mergeGeometries(list, false);
       if (merged) {
         const mesh = new THREE.Mesh(merged, matMap[bKey]);
         mesh.receiveShadow = true;
+        if (bKey === 'curbs') mesh.castShadow = true;
         group.add(mesh);
       }
       list.forEach((g) => g.dispose());
@@ -762,23 +928,24 @@ export class TileStreamer {
       geo.rotateX(-Math.PI / 2);
       geo.translate(0, baseOffset, 0);
 
+      // Realistic architectural story height (~3.2m per floor across 1024px facade tile)
       const uv = geo.attributes.uv;
       for (let k = 0; k < uv.count; k++) {
-        uv.setXY(k, uv.getX(k) / 18, uv.getY(k) / 36);
+        uv.setXY(k, uv.getX(k) / 16, uv.getY(k) / 22);
       }
 
       const nonIndexed = geo.index ? geo.toNonIndexed() : geo;
-      // Add realistic per-building subtle architectural tint + street-level ambient occlusion
+      // Realistic per-building subtle architectural tint + street-level ambient occlusion
       const posAttr = nonIndexed.attributes.position;
       const colors = new Float32Array(posAttr.count * 3);
       const tints = [
-        [1.00, 1.00, 1.00], [0.95, 0.94, 0.91], [0.90, 0.93, 0.97],
-        [0.97, 0.93, 0.87], [0.89, 0.90, 0.92], [0.96, 0.91, 0.88],
+        [1.00, 1.00, 1.00], [0.96, 0.94, 0.91], [0.91, 0.94, 0.98],
+        [0.98, 0.94, 0.88], [0.90, 0.91, 0.93], [0.97, 0.92, 0.89],
       ];
       const tint = tints[Math.abs(Math.floor(cxRaw * 11 + cyRaw * 17)) % tints.length];
       for (let k = 0; k < posAttr.count; k++) {
         const py = posAttr.getY(k);
-        const ao = Math.min(1.0, 0.72 + Math.max(0, py) / 14.0 * 0.28);
+        const ao = Math.min(1.0, 0.74 + (Math.max(0, py) / 12.0) * 0.26);
         colors[k * 3] = tint[0] * ao;
         colors[k * 3 + 1] = tint[1] * ao;
         colors[k * 3 + 2] = tint[2] * ao;
@@ -858,7 +1025,7 @@ export class TileStreamer {
     return tilePolygons;
   }
 
-  _buildInstancedProps(group, lampTransforms, treePositions, hvacPositions) {
+  _buildInstancedProps(group, lampTransforms, signalTransforms, treePositions, hvacPositions) {
     const dummy = new THREE.Object3D();
 
     if (lampTransforms.length > 0) {
@@ -867,7 +1034,7 @@ export class TileStreamer {
       poles.castShadow = true;
       for (let i = 0; i < lampTransforms.length; i++) {
         const l = lampTransforms[i];
-        dummy.position.set(l.x, -0.05, l.z);
+        dummy.position.set(l.x, -0.04, l.z);
         dummy.rotation.set(0, l.yaw, 0);
         dummy.scale.set(1, 1, 1);
         dummy.updateMatrix();
@@ -879,22 +1046,45 @@ export class TileStreamer {
       group.add(poles, heads);
     }
 
+    if (signalTransforms.length > 0) {
+      const sigPoles = new THREE.InstancedMesh(this._propGeos.signalPole, this.mats.signalBox, signalTransforms.length);
+      const sigLenses = new THREE.InstancedMesh(this._propGeos.signalLens, this.mats.signalLens, signalTransforms.length);
+      sigPoles.castShadow = true;
+      for (let i = 0; i < signalTransforms.length; i++) {
+        const s = signalTransforms[i];
+        dummy.position.set(s.x, -0.04, s.z);
+        dummy.rotation.set(0, s.yaw, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        sigPoles.setMatrixAt(i, dummy.matrix);
+        sigLenses.setMatrixAt(i, dummy.matrix);
+      }
+      sigPoles.instanceMatrix.needsUpdate = true;
+      sigLenses.instanceMatrix.needsUpdate = true;
+      group.add(sigPoles, sigLenses);
+    }
+
     if (treePositions.length > 0) {
       const trunks = new THREE.InstancedMesh(this._propGeos.trunk, this.mats.treeTrunk, treePositions.length);
       const canopies = new THREE.InstancedMesh(this._propGeos.canopy, this.mats.treeCanopy, treePositions.length);
       canopies.castShadow = true;
       canopies.receiveShadow = true;
+      const leafPalette = [0x2d5a34, 0x376a3b, 0x264e2c, 0x3e713e, 0x315f35];
+      const tmpColor = new THREE.Color();
       for (let i = 0; i < treePositions.length; i++) {
         const t = treePositions[i];
-        dummy.position.set(t.x, -0.05, t.z);
+        dummy.position.set(t.x, -0.04, t.z);
         dummy.rotation.set(0, (i * 1.7) % (Math.PI * 2), 0);
         dummy.scale.set(t.s, t.s * 1.05, t.s);
         dummy.updateMatrix();
         trunks.setMatrixAt(i, dummy.matrix);
         canopies.setMatrixAt(i, dummy.matrix);
+        tmpColor.setHex(leafPalette[i % leafPalette.length]);
+        canopies.setColorAt(i, tmpColor);
       }
       trunks.instanceMatrix.needsUpdate = true;
       canopies.instanceMatrix.needsUpdate = true;
+      if (canopies.instanceColor) canopies.instanceColor.needsUpdate = true;
       group.add(trunks, canopies);
     }
 
