@@ -1,5 +1,6 @@
 /**
  * Unified keyboard, mouse, and virtual touch input manager.
+ * Guarantees dedicated driving pedals (throttle/brake) always override joystick vertical drift.
  */
 export class InputManager {
   constructor(domElement) {
@@ -108,6 +109,7 @@ export class InputManager {
     if (this._virtualHeld.has(action)) return true;
     switch (action) {
       case 'sprint':
+      case 'boost':
         return this.isDown('ShiftLeft') || this.isDown('ShiftRight');
       case 'jump':
       case 'handbrake':
@@ -134,12 +136,18 @@ export class InputManager {
         return this.wasPressed('KeyC') || this.wasPressed('ControlLeft');
       case 'attack':
         return this.wasPressed('KeyJ');
+      case 'camera':
+        return this.wasPressed('KeyV');
+      case 'headlights':
+        return this.wasPressed('KeyL');
+      case 'horn':
+        return this.wasPressed('KeyH');
       default:
         return false;
     }
   }
 
-  /** Returns forward/right axes combining keyboard + virtual joystick + pedals. */
+  /** Returns forward/right axes combining keyboard + virtual joystick + pedals (pedals take strict priority!). */
   getMoveAxes() {
     let forward =
       (this.isDown('KeyW') || this.isDown('ArrowUp') ? 1 : 0) -
@@ -148,25 +156,38 @@ export class InputManager {
       (this.isDown('KeyD') || this.isDown('ArrowRight') ? 1 : 0) -
       (this.isDown('KeyA') || this.isDown('ArrowLeft') ? 1 : 0);
 
-    if (this._virtualHeld.has('throttle')) forward = 1;
-    if (this._virtualHeld.has('brake')) forward = -1;
+    const pedalThrottle = this._virtualHeld.has('throttle');
+    const pedalBrake = this._virtualHeld.has('brake');
 
-    if (Math.abs(this._virtualMove.forward) > 0.05) {
+    if (pedalThrottle && !pedalBrake) {
+      forward = 1;
+    } else if (pedalBrake) {
+      forward = -1;
+    } else if (Math.abs(this._virtualMove.forward) > 0.08) {
       forward = this._virtualMove.forward;
     }
+
     if (Math.abs(this._virtualMove.right) > 0.05) {
       right = this._virtualMove.right;
     }
 
+    const mag = Math.hypot(forward, right);
+    if (mag > 1) {
+      // Only normalize diagonal walk; when using dedicated driving pedals, preserve full steer + full throttle!
+      if (!pedalThrottle && !pedalBrake) {
+        forward /= mag;
+        right /= mag;
+      }
+    }
     return { forward, right };
   }
 
   consumeMouseDelta() {
-    const delta = { x: this.mouseDeltaX, y: this.mouseDeltaY, wheel: this.wheelDelta };
+    const out = { x: this.mouseDeltaX, y: this.mouseDeltaY, wheel: this.wheelDelta };
     this.mouseDeltaX = 0;
     this.mouseDeltaY = 0;
     this.wheelDelta = 0;
-    return delta;
+    return out;
   }
 
   endFrame() {

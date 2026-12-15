@@ -953,3 +953,73 @@ html[data-device="tablet"] .equip-hotbar {
   background: rgba(56, 189, 248, 0.2);
   box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.22);
 }
+
+/* --- Upgraded Tesla Driving Cluster & Power/Regen Bar --- */
+.drive-cluster-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  pointer-events: auto;
+}
+.drive-tools {
+  display: flex;
+  gap: 6px;
+}
+.drive-tool-btn {
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(15, 23, 42, 0.72);
+  backdrop-filter: blur(8px);
+  color: #e2e8f0;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 5px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.drive-tool-btn.is-active {
+  border-color: rgba(56, 189, 248, 0.85);
+  background: rgba(14, 116, 144, 0.55);
+  color: #f0f9ff;
+}
+.speedometer {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 146px;
+}
+.speed-row {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+}
+.speed-drift.is-boost {
+  background: rgba(245, 158, 11, 0.28);
+  color: #fbbf24;
+  border-color: rgba(245, 158, 11, 0.6);
+}
+.hud-power-bar {
+  position: relative;
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+.hud-power-center {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: rgba(255, 255, 255, 0.45);
+}
+.hud-power-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 0%;
+  border-radius: 999px;
+  transition: width 0.05s linear, left 0.05s linear;
+}

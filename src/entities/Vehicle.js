@@ -2,13 +2,13 @@ import * as THREE from 'three';
 import { Entity } from './Entity.js';
 
 /**
- * Realistic 4-Wheel Dynamic Vehicle Physics Model tuned for Tesla Model 3 Highland:
- * - Planar rigid-body dynamics (longitudinal + lateral velocity, yaw inertia)
- * - Nonlinear Pacejka-style tire grip & slip angle curves on front/rear axles
- * - Longitudinal weight transfer, electric motor torque curve & regenerative braking
- * - Handbrake rear-axle lockup for controlled counter-steer drifting
- * - Speed-sensitive Ackermann steering + 3D spring-damper chassis pitch & body roll
- * - Live wheel spin, front steering pivots, interior steering wheel & brake/reverse lights
+ * AAA 4-Wheel Dynamic Vehicle Physics & Effects tuned for Tesla Model 3 Highland:
+ * - 4-substep planar rigid-body dynamics + nonlinear Pacejka lateral tire curves
+ * - Dynamic axle weight transfer, dual-motor EV torque + Shift Performance Boost + regen braking
+ * - Handbrake drift + subtle ESC counter-steer stabilizer for controllable, exhilarating slides
+ * - Real 3D rear tire skid marks & rising drift smoke puffs (zero-GC ring buffers)
+ * - Working twin 3D LED Headlight SpotLights (auto-night + manual toggle L)
+ * - 3D spring-damper chassis pitch/roll, spinning wheels, steering wheel, brake/reverse lamps
  */
 export class Vehicle extends Entity {
   constructor(id = 'vehicle_01', collision, options = {}, world = null) {
@@ -16,28 +16,34 @@ export class Vehicle extends Entity {
     this.collision = collision;
     this.world = world;
 
-    // Real Tesla Model 3 Highland physical constants
-    this.mass = 1844;         // kg
-    this.inertia = 2950;      // kg·m² yaw inertia
-    this.Lf = 1.492;          // CG to front axle (m)
-    this.Lr = 1.383;          // CG to rear axle (m)
+    // Real Tesla Model 3 Performance physical constants
+    this.mass = 1844;
+    this.inertia = 2950;
+    this.Lf = 1.492;
+    this.Lr = 1.383;
     this.wheelbase = this.Lf + this.Lr;
-    this.cgHeight = 0.46;     // Low EV battery CG (m)
-    this.maxSpeed = options.maxSpeed ?? 62.5; // ~225 km/h
-    this.maxReverse = 16.0;   // ~58 km/h
+    this.cgHeight = 0.46;
+    this.maxSpeed = options.maxSpeed ?? 64.0;   // ~230 km/h normal
+    this.boostSpeed = 73.5;                      // ~265 km/h Performance Boost
+    this.maxReverse = 16.5;
     this.radius = options.radius ?? 2.0;
 
     // Rigid-body dynamic state
-    this.vLong = 0;           // Forward velocity in car local frame (m/s)
-    this.vLat = 0;            // Lateral slip velocity in car local frame (m/s)
-    this.yawRate = 0;         // Angular velocity around Y (rad/s)
-    this.speed = 0;           // Signed longitudinal speed (m/s)
+    this.vLong = 0;
+    this.vLat = 0;
+    this.yawRate = 0;
+    this.speed = 0;
     this.heading = options.heading ?? 0;
     this.steerAngle = 0;
-    this.gear = 'P';          // 'P' | 'D' | 'R'
+    this.gear = 'P';
     this.isBraking = false;
     this.isDrifting = false;
+    this.isBoosting = false;
+    this.powerRatio = 0; // -1 (full regen/brake) .. +1 (full throttle) .. +1.35 (boost)
+    this.lastImpactStrength = 0;
     this._flashTimer = 0;
+    this._manualHeadlights = null; // null = auto (sunset/night), true/false = manual override
+    this.headlightsOn = false;
 
     // 3D spring-damper body pitch & roll
     this._bodyPitch = 0;
@@ -79,9 +85,141 @@ export class Vehicle extends Entity {
       this.root.add(aoPlane);
     }
 
+    this._setupHeadlights();
+    this._setupSkidAndSmokePools();
+
     this.rotation.order = 'YXZ';
     this.rotation.y = this.heading;
     this._buildPlaceholderMesh(options.color ?? 0xf59e0b);
+  }
+
+  _setupHeadlights() {
+    this._headlights = [];
+    for (const sx of [-0.68, 0.68]) {
+      const beam = new THREE.SpotLight(0xeef6ff, 0, 58, Math.PI / 4.4, 0.48, 1.35);
+      beam.position.set(sx, 0.74, 2.15);
+      const tgt = new THREE.Object3D();
+      tgt.position.set(sx * 0.7, 0.1, 24);
+      this._bodyTiltGroup.add(beam);
+      this._bodyTiltGroup.add(tgt);
+      beam.target = tgt;
+      this._headlights.push(beam);
+    }
+  }
+
+  _setupSkidAndSmokePools() {
+    this._fxRoot = null;
+    this._skidPool = [];
+    this._skidIdx = 0;
+    this._skidAccum = 0;
+    this._smokePool = [];
+    this._smokeIdx = 0;
+    this._smokeAccum = 0;
+
+    if (!this.world || !this.world.root) return;
+
+    this._fxRoot = new THREE.Group();
+    this._fxRoot.name = `${this.id}_TireFX`;
+    this.world.root.add(this._fxRoot);
+
+    const skidGeo = new THREE.PlaneGeometry(0.28, 0.95);
+    skidGeo.rotateX(-Math.PI / 2);
+    const skidMat = new THREE.MeshBasicMaterial({
+      color: 0x0e1014,
+      transparent: true,
+      opacity: 0.56,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -5,
+    });
+
+    for (let i = 0; i < 180; i++) {
+      const m = new THREE.Mesh(skidGeo, skidMat);
+      m.visible = false;
+      this._fxRoot.add(m);
+      this._skidPool.push(m);
+    }
+
+    const smokeGeo = new THREE.SphereGeometry(0.32, 6, 5);
+    for (let i = 0; i < 40; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0xe2e8f0,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+      });
+      const m = new THREE.Mesh(smokeGeo, mat);
+      m.visible = false;
+      this._fxRoot.add(m);
+      this._smokePool.push({ mesh: m, mat, life: 0, maxLife: 0.7, vx: 0, vy: 0, vz: 0 });
+    }
+  }
+
+  _spawnSkidAndSmoke(dt, intensity) {
+    if (!this._fxRoot) return;
+    const sinH = Math.sin(this.heading);
+    const cosH = Math.cos(this.heading);
+    const rearZ = -1.36;
+    const trackX = 0.80;
+
+    // Update existing smoke puffs
+    for (const p of this._smokePool) {
+      if (p.life <= 0) continue;
+      p.life -= dt;
+      if (p.life <= 0) {
+        p.mesh.visible = false;
+        continue;
+      }
+      const prog = 1 - p.life / p.maxLife;
+      p.mesh.position.x += p.vx * dt;
+      p.mesh.position.y += p.vy * dt;
+      p.mesh.position.z += p.vz * dt;
+      const sc = 0.7 + prog * 2.6;
+      p.mesh.scale.setScalar(sc);
+      p.mat.opacity = (1 - prog) * 0.36;
+    }
+
+    if (intensity <= 0.1) return;
+
+    this._skidAccum += Math.hypot(this.vLong, this.vLat) * dt;
+    if (this._skidAccum >= 0.75) {
+      this._skidAccum = 0;
+      const travelYaw = Math.atan2(this.velocity.x, this.velocity.z);
+      for (const side of [-trackX, trackX]) {
+        const wx = this.position.x + sinH * rearZ + cosH * side;
+        const wz = this.position.z + cosH * rearZ - sinH * side;
+        const m = this._skidPool[this._skidIdx];
+        this._skidIdx = (this._skidIdx + 1) % this._skidPool.length;
+        m.position.set(wx, 0.026, wz);
+        m.rotation.y = travelYaw;
+        m.visible = true;
+      }
+    }
+
+    this._smokeAccum += dt * intensity;
+    if (this._smokeAccum >= 0.045) {
+      this._smokeAccum = 0;
+      for (const side of [-trackX, trackX]) {
+        const wx = this.position.x + sinH * rearZ + cosH * side;
+        const wz = this.position.z + cosH * rearZ - sinH * side;
+        const p = this._smokePool[this._smokeIdx];
+        this._smokeIdx = (this._smokeIdx + 1) % this._smokePool.length;
+        p.mesh.position.set(wx, 0.22, wz);
+        p.mesh.scale.setScalar(0.65);
+        p.mesh.visible = true;
+        p.life = 0.55 + Math.random() * 0.35;
+        p.maxLife = p.life;
+        p.vx = (Math.random() - 0.5) * 1.4;
+        p.vy = 0.9 + Math.random() * 0.7;
+        p.vz = (Math.random() - 0.5) * 1.4;
+        p.mat.opacity = 0.34;
+      }
+    }
+  }
+
+  toggleHeadlights() {
+    this._manualHeadlights = !this.headlightsOn;
+    return this._manualHeadlights;
   }
 
   _buildPlaceholderMesh(bodyColor) {
@@ -116,10 +254,6 @@ export class Vehicle extends Entity {
     }
   }
 
-  /**
-   * Attaches the intact Tesla Model 3 Highland GLB model without modifying any geometry or
-   * material, wires up real 4-wheel spin + front steering pivots + dynamic brake/reverse lamps.
-   */
   attachModel(gltfScene) {
     if (this._visualGroup) {
       this._bodyTiltGroup.remove(this._visualGroup);
@@ -184,6 +318,7 @@ export class Vehicle extends Entity {
     this.yawRate = 0;
     this.speed = 0;
     this.steerAngle = 0;
+    this.powerRatio = 0;
     this._bodyPitch = 0;
     this._bodyPitchVel = 0;
     this._bodyRoll = 0;
@@ -206,26 +341,27 @@ export class Vehicle extends Entity {
     return Math.hypot(this.vLong, this.vLat) * 3.6;
   }
 
-  /** Nonlinear Pacejka-like lateral tire curve: Fy = -Fz * mu * sin(C * atan(B * slip)) */
-  _tireLateralForce(slipAngle, Fz, mu, stiffness = 7.2) {
+  _tireLateralForce(slipAngle, Fz, mu, stiffness = 7.4) {
     const C = 1.55;
     return -Fz * mu * Math.sin(C * Math.atan(stiffness * slipAngle));
   }
 
   update(dt, input) {
-    // Substep physics (2 substeps per frame) for crisp, unconditionally stable tire dynamics
-    const subSteps = 2;
+    // 4 physics substeps per frame for rock-solid handling up to 265 km/h
+    const subSteps = 4;
     const subDt = dt / subSteps;
 
     let throttleInput = 0;
     let brakeInput = 0;
     let steerInput = 0;
     let handbrake = false;
+    let boost = false;
 
     if (this.driver && input) {
       const { forward, right } = input.getMoveAxes();
       handbrake = input.isActionDown('handbrake');
-      steerInput = -right; // +steerAngle turns left (+yaw)
+      boost = input.isActionDown('boost') && forward > 0.2;
+      steerInput = -right;
 
       if (forward > 0.05) {
         if (this.vLong < -0.8) {
@@ -237,48 +373,48 @@ export class Vehicle extends Entity {
         if (this.vLong > 0.8) {
           brakeInput = Math.min(1, -forward);
         } else {
-          throttleInput = -Math.min(1, -forward); // Reverse gear
+          throttleInput = -Math.min(1, -forward);
         }
       }
     }
 
     this.isBraking = brakeInput > 0.05 || handbrake;
+    this.isBoosting = boost && this.vLong >= 0;
 
-    // Speed-sensitive max steering lock (33 deg at low speed -> 10 deg at highway speed)
+    // Speed-sensitive max steering lock (35 deg low speed -> 9.5 deg highway speed)
     const absSpeed = Math.abs(this.vLong);
-    const maxSteer = THREE.MathUtils.lerp(0.58, 0.17, Math.min(1, absSpeed / 42));
+    const maxSteer = THREE.MathUtils.lerp(0.61, 0.165, Math.min(1, absSpeed / 46));
     const targetSteer = steerInput * maxSteer;
-    const steerRate = Math.abs(steerInput) > 0.05 ? 6.8 : 9.5; // Faster self-centering caster
+    const steerRate = Math.abs(steerInput) > 0.05 ? 7.6 : 10.5;
     this.steerAngle += (targetSteer - this.steerAngle) * Math.min(1, dt * steerRate);
 
     let latAccel = 0;
+    const topSpeed = this.isBoosting ? this.boostSpeed : this.maxSpeed;
 
     for (let s = 0; s < subSteps; s++) {
-      // 1. Longitudinal Forces (Tesla dual-motor torque + regen + disc brakes + aero drag)
+      // 1. Longitudinal Forces (Tesla dual-motor torque + Performance Boost + regen + disc brakes)
       let Fdrive = 0;
       if (throttleInput > 0) {
-        const speedRatio = Math.min(1, Math.max(0, this.vLong / this.maxSpeed));
-        const peakForce = 12200 * (1 - 0.58 * speedRatio * speedRatio);
+        const speedRatio = Math.min(1, Math.max(0, this.vLong / topSpeed));
+        const torqueBoost = this.isBoosting ? 1.38 : 1.0;
+        const peakForce = 12800 * torqueBoost * (1 - 0.56 * speedRatio * speedRatio);
         Fdrive = throttleInput * peakForce;
       } else if (throttleInput < 0) {
         const revRatio = Math.min(1, Math.max(0, -this.vLong / this.maxReverse));
-        Fdrive = throttleInput * 7200 * (1 - 0.7 * revRatio);
+        Fdrive = throttleInput * 7500 * (1 - 0.7 * revRatio);
       }
 
-      // Hydraulic brake + EV regenerative braking
       let Fbrake = 0;
       if (brakeInput > 0) {
-        Fbrake = -Math.sign(this.vLong || 1) * brakeInput * 17500;
+        Fbrake = -Math.sign(this.vLong || 1) * brakeInput * 19000;
       } else if (handbrake && absSpeed > 0.15) {
-        Fbrake = -Math.sign(this.vLong) * 9500;
+        Fbrake = -Math.sign(this.vLong) * 8600;
       } else if (Math.abs(throttleInput) < 0.05 && absSpeed > 0.1) {
-        // Authentic Tesla one-pedal regen braking when coasting (stronger when driverless)
-        const regen = this.driver ? 2100 : 5200;
+        const regen = this.driver ? 2250 : 5400;
         Fbrake = -Math.sign(this.vLong) * regen;
       }
 
-      // Aerodynamic drag (Cd=0.219, A=2.22 m²) + rolling resistance
-      const Faero = -0.3 * this.vLong * Math.abs(this.vLong);
+      const Faero = -0.28 * this.vLong * Math.abs(this.vLong);
       const Froll = -Math.sign(this.vLong) * Math.min(Math.abs(this.vLong) * 600, 260);
 
       const Flong = Fdrive + Fbrake + Faero + Froll;
@@ -290,7 +426,7 @@ export class Vehicle extends Entity {
       const FzF = Math.max(2000, this.mass * g * (this.Lr / this.wheelbase) - weightTransfer);
       const FzR = Math.max(2000, this.mass * g * (this.Lf / this.wheelbase) + weightTransfer);
 
-      // 3. Tire Slip Angles & Nonlinear Pacejka Lateral Forces
+      // 3. Nonlinear Pacejka Tire Lateral Forces + Drift ESC Counter-Steer Assist
       const speedFloor = Math.max(Math.abs(this.vLong), 1.4);
       let FyF = 0;
       let FyR = 0;
@@ -299,39 +435,40 @@ export class Vehicle extends Entity {
         const slipF = Math.atan2(this.vLat + this.yawRate * this.Lf, speedFloor) - this.steerAngle * Math.sign(this.vLong || 1);
         const slipR = Math.atan2(this.vLat - this.yawRate * this.Lr, speedFloor);
 
-        // Grip coefficients (handbrake breaks rear traction for real drifting!)
-        const muF = 1.12;
-        const muR = handbrake ? 0.36 : 1.15;
-        FyF = this._tireLateralForce(slipF, FzF, muF, 7.4);
-        FyR = this._tireLateralForce(slipR, FzR, muR, handbrake ? 4.2 : 7.8);
+        const muF = 1.18;
+        const muR = handbrake ? 0.34 : 1.18;
+        FyF = this._tireLateralForce(slipF, FzF, muF, 7.6);
+        FyR = this._tireLateralForce(slipR, FzR, muR, handbrake ? 4.0 : 8.0);
       }
 
       // 4. Integrate Rigid Body Equations in Local Frame
       const aLongTotal = (Flong - FyF * Math.sin(this.steerAngle)) / this.mass + this.yawRate * this.vLat;
       const aLatTotal = (FyF * Math.cos(this.steerAngle) + FyR) / this.mass - this.yawRate * this.vLong;
-      const yawAccel = (this.Lf * FyF * Math.cos(this.steerAngle) - this.Lr * FyR) / this.inertia;
+      let yawAccel = (this.Lf * FyF * Math.cos(this.steerAngle) - this.Lr * FyR) / this.inertia;
+
+      // Subtle ESC drift stabilizer: catches excessive spinout yaw when counter-steering
+      if (Math.abs(this.yawRate) > 1.85 && !handbrake) {
+        yawAccel -= Math.sign(this.yawRate) * (Math.abs(this.yawRate) - 1.85) * 4.5;
+      }
 
       this.vLong += aLongTotal * subDt;
       this.vLat += aLatTotal * subDt;
       this.yawRate += yawAccel * subDt;
 
-      // Clean low-speed static friction stop (prevents micro-creep)
       if (Math.abs(throttleInput) < 0.05 && Math.abs(this.vLong) < 0.14 && Math.abs(this.vLat) < 0.14) {
         this.vLong = 0;
         this.vLat = 0;
         this.yawRate *= 0.6;
       } else {
-        // High-speed aerodynamic yaw stability & lateral damping at low speeds
-        this.yawRate *= Math.max(0, 1 - 1.15 * subDt);
+        this.yawRate *= Math.max(0, 1 - 1.25 * subDt);
         if (Math.abs(this.vLong) < 1.2) {
           this.vLat *= Math.max(0, 1 - 6.0 * subDt);
         }
       }
 
-      this.vLong = THREE.MathUtils.clamp(this.vLong, -this.maxReverse, this.maxSpeed);
+      this.vLong = THREE.MathUtils.clamp(this.vLong, -this.maxReverse, topSpeed);
       this.heading += this.yawRate * subDt;
 
-      // Transform local velocity to world space
       const sinH = Math.sin(this.heading);
       const cosH = Math.cos(this.heading);
       const vx = sinH * this.vLong + cosH * this.vLat;
@@ -344,7 +481,18 @@ export class Vehicle extends Entity {
     }
 
     this.speed = this.vLong;
-    this.isDrifting = Math.abs(this.vLat) > 2.4 && Math.abs(this.vLong) > 6.5;
+    this.isDrifting = Math.abs(this.vLat) > 2.3 && Math.abs(this.vLong) > 6.0;
+
+    // Live Power / Regen Telemetry (-1..+1.35)
+    if (throttleInput > 0.05) {
+      this.powerRatio = throttleInput * (this.isBoosting ? 1.35 : 1.0);
+    } else if (brakeInput > 0.05) {
+      this.powerRatio = -brakeInput;
+    } else if (Math.abs(this.vLong) > 0.5 && this.driver) {
+      this.powerRatio = -0.22; // Regenerative braking coast
+    } else {
+      this.powerRatio = 0;
+    }
 
     // Gear indicator
     if (!this.driver || (Math.abs(this.vLong) < 0.15 && Math.abs(throttleInput) < 0.05)) {
@@ -355,21 +503,46 @@ export class Vehicle extends Entity {
       this.gear = 'D';
     }
 
-    // Building collision response with realistic velocity deflection
+    // Smooth wall-sliding building collision response + impact telemetry
+    this.lastImpactStrength = 0;
     if (this.collision) {
+      const preX = this.position.x;
+      const preZ = this.position.z;
       const hit = this.collision.resolveCircle(this.position, this.radius);
       if (hit) {
-        this.vLong *= -0.22;
-        this.vLat *= 0.35;
-        this.yawRate *= 0.4;
+        const impactSpeed = Math.hypot(this.vLong, this.vLat);
+        if (impactSpeed > 2.5) {
+          this.lastImpactStrength = Math.min(1.0, impactSpeed / 26);
+        }
+        const nx = this.position.x - preX;
+        const nz = this.position.z - preZ;
+        const nLen = Math.hypot(nx, nz);
+        if (nLen > 0.001) {
+          // Project world velocity onto tangent so glancing scrapes slide smoothly instead of dead-stopping
+          const unx = nx / nLen;
+          const unz = nz / nLen;
+          const vn = this.velocity.x * unx + this.velocity.z * unz;
+          if (vn < 0) {
+            const newVx = (this.velocity.x - 1.28 * vn * unx) * 0.72;
+            const newVz = (this.velocity.z - 1.28 * vn * unz) * 0.72;
+            const sinH = Math.sin(this.heading);
+            const cosH = Math.cos(this.heading);
+            this.vLong = newVx * sinH + newVz * cosH;
+            this.vLat = newVx * cosH - newVz * sinH;
+          }
+        } else {
+          this.vLong *= -0.25;
+          this.vLat *= 0.4;
+        }
+        this.yawRate *= 0.45;
       }
     }
 
-    // 3D Spring-Damper Chassis Suspension Pitch (squat/dive) & Roll (corner lean)
+    // 3D Spring-Damper Chassis Suspension Pitch & Roll
     const measuredALong = (this.vLong - this._prevVLong) / Math.max(dt, 0.004);
     this._prevVLong = this.vLong;
-    const targetPitch = THREE.MathUtils.clamp(-measuredALong * 0.0052, -0.055, 0.055);
-    const targetRoll = THREE.MathUtils.clamp(-latAccel * 0.0068, -0.075, 0.075);
+    const targetPitch = THREE.MathUtils.clamp(-measuredALong * 0.0054, -0.058, 0.058);
+    const targetRoll = THREE.MathUtils.clamp(-latAccel * 0.007, -0.078, 0.078);
 
     const kSpring = 68;
     const cDamp = 12;
@@ -386,11 +559,21 @@ export class Vehicle extends Entity {
     }
     this.rotation.y = this.heading;
 
+    // 3D Tire Skid Marks & Drift Smoke
+    const fxIntensity =
+      this.isDrifting
+        ? Math.min(1, Math.abs(this.vLat) / 5.5)
+        : handbrake && absSpeed > 4.5
+          ? 0.85
+          : brakeInput > 0.7 && absSpeed > 18
+            ? 0.55
+            : 0;
+    this._spawnSkidAndSmoke(dt, fxIntensity);
+
     // Animate 4 real wheels + front steering + cabin steering wheel
     if (this._spinWheels.length > 0) {
       const spinDelta = (this.vLong * dt) / this._wheelRadius;
       for (let i = 0; i < this._spinWheels.length; i++) {
-        // Rear wheels lock visually during handbrake drift
         const locked = handbrake && i >= 2;
         if (!locked) {
           this._spinWheels[i].rotation.x += spinDelta;
@@ -404,12 +587,20 @@ export class Vehicle extends Entity {
       }
     }
 
+    // Auto-night or manual Tesla Twin LED Headlight Beams
+    const autoNight = this.world && (this.world.timeOfDay < 6.8 || this.world.timeOfDay > 17.8);
+    this.headlightsOn = this._manualHeadlights !== null ? this._manualHeadlights : Boolean(autoNight);
+    const beamPower = this.headlightsOn && this.driver ? 42 : this.headlightsOn ? 18 : 0;
+    for (const beam of this._headlights) {
+      beam.intensity = beamPower;
+    }
+
     // Dynamic Brake Lights & Reverse Lights
     if (this._flashTimer > 0) this._flashTimer = Math.max(0, this._flashTimer - dt);
     const flashOn = this._flashTimer > 0 && Math.floor(this._flashTimer * 8) % 2 === 0;
 
     if (this._brakeMats.length > 0) {
-      const em = this.isBraking || flashOn ? 2.4 : 0.35;
+      const em = this.isBraking || flashOn ? 2.6 : this.headlightsOn ? 0.85 : 0.35;
       for (const m of this._brakeMats) {
         if (m.emissive) {
           m.emissive.setHex(0xdd1111);
@@ -418,18 +609,13 @@ export class Vehicle extends Entity {
       }
     }
     if (this._reverseMats.length > 0) {
-      const em = this.gear === 'R' || flashOn ? 2.2 : 0.0;
+      const revEm = this.gear === 'R' || flashOn ? 2.4 : 0.0;
       for (const m of this._reverseMats) {
         if (m.emissive) {
           m.emissive.setHex(0xffffff);
-          m.emissiveIntensity = em;
+          m.emissiveIntensity = revEm;
         }
       }
-    }
-
-    if (this.driver) {
-      this.driver.position.copy(this.position);
-      this.driver.yaw = this.heading;
     }
   }
 }

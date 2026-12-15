@@ -1,6 +1,7 @@
 /**
- * Minimal framework HUD manager: mode badge, live real street name,
- * realistic speedometer (gear + KM/H + DRIFT indicator), FPS, and prompts.
+ * Framework HUD manager: mode badge, live real street name,
+ * Tesla Model 3 digital driving cluster (Gear + KM/H + Power/Regen kW bar + DRIFT/BOOST),
+ * quick driving controls (Camera / Headlights / Horn), FPS, and prompts.
  */
 export class HudManager {
   constructor() {
@@ -13,6 +14,9 @@ export class HudManager {
     this.elSpeedVal = document.getElementById('hud-speed-value');
     this.elSpeedGear = document.getElementById('hud-speed-gear');
     this.elSpeedDrift = document.getElementById('hud-speed-drift');
+    this.elPowerFill = document.getElementById('hud-power-fill');
+    this.elDriveTools = document.getElementById('hud-drive-tools');
+    this.btnLights = document.getElementById('btn-drive-lights');
   }
 
   update({ mode, streetName, fps, nearbyVehicle, activeVehicle }) {
@@ -27,14 +31,40 @@ export class HudManager {
 
     if (isDriving && activeVehicle) {
       this.elSpeedo.classList.remove('hidden');
+      this.elDriveTools?.classList.remove('hidden');
       this.elSpeedVal.textContent = String(Math.round(activeVehicle.getSpeedKmh()));
       if (this.elSpeedGear) this.elSpeedGear.textContent = activeVehicle.gear || 'D';
       if (this.elSpeedDrift) {
-        this.elSpeedDrift.classList.toggle('hidden', !activeVehicle.isDrifting);
+        if (activeVehicle.isDrifting) {
+          this.elSpeedDrift.textContent = 'DRIFT';
+          this.elSpeedDrift.classList.remove('hidden', 'is-boost');
+        } else if (activeVehicle.isBoosting) {
+          this.elSpeedDrift.textContent = 'BOOST';
+          this.elSpeedDrift.classList.remove('hidden');
+          this.elSpeedDrift.classList.add('is-boost');
+        } else {
+          this.elSpeedDrift.classList.add('hidden');
+        }
       }
+      if (this.elPowerFill) {
+        const pr = Math.max(-1, Math.min(1.35, activeVehicle.powerRatio || 0));
+        if (pr >= 0) {
+          const w = Math.min(50, (pr / 1.35) * 50);
+          this.elPowerFill.style.left = '50%';
+          this.elPowerFill.style.width = `${w.toFixed(1)}%`;
+          this.elPowerFill.style.background = pr > 1.02 ? '#f59e0b' : '#38bdf8';
+        } else {
+          const w = Math.min(50, Math.abs(pr) * 50);
+          this.elPowerFill.style.left = `${(50 - w).toFixed(1)}%`;
+          this.elPowerFill.style.width = `${w.toFixed(1)}%`;
+          this.elPowerFill.style.background = '#22c55e';
+        }
+      }
+      this.btnLights?.classList.toggle('is-active', Boolean(activeVehicle.headlightsOn));
       this.elPrompt.classList.add('hidden');
     } else {
       this.elSpeedo.classList.add('hidden');
+      this.elDriveTools?.classList.add('hidden');
       if (nearbyVehicle) {
         this.elPromptText.textContent = 'Enter Tesla Model 3';
         this.elPrompt.classList.remove('hidden');

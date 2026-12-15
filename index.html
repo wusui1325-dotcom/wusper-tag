@@ -6,7 +6,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
   <title>Wusper TAG — 1:1 Open-World City</title>
-  <link rel="stylesheet" href="./styles/main.css?v=20261215f" />
+  <link rel="stylesheet" href="./styles/main.css?v=20261215g" />
   <script type="importmap">
     {
       "imports": {
@@ -61,6 +61,7 @@
         <span><kbd>WASD</kbd> 移動 / 駕駛</span>
         <span><kbd>Shift</kbd> 奔跑</span>
         <span><kbd>Space</kbd> 跳躍 / 手煞甩尾</span>
+        <span><kbd>V</kbd> 視角 · <kbd>L</kbd> 頭燈 · <kbd>H</kbd> 喇叭</span>
         <span><kbd>1-5</kbd> 裝備欄</span>
         <span><kbd>J</kbd> 使用裝備</span>
         <span><kbd>F</kbd> 上下車</span>
@@ -69,11 +70,24 @@
       <!-- Unified 5-Slot Equipment Hotbar (裝備欄) -->
       <nav id="equip-hotbar" class="equip-hotbar" aria-label="裝備欄"></nav>
 
-      <div id="hud-speedometer" class="speedometer hidden">
-        <span id="hud-speed-gear" class="speed-gear">D</span>
-        <span id="hud-speed-value" class="speed-val">0</span>
-        <span class="speed-unit">KM/H</span>
-        <span id="hud-speed-drift" class="speed-drift hidden">DRIFT</span>
+      <div class="drive-cluster-wrap">
+        <div id="hud-drive-tools" class="drive-tools hidden">
+          <button id="btn-drive-cam" type="button" class="drive-tool-btn" aria-label="切換視角">🎥 視角</button>
+          <button id="btn-drive-lights" type="button" class="drive-tool-btn" aria-label="頭燈開關">💡 頭燈</button>
+          <button id="btn-drive-horn" type="button" class="drive-tool-btn" aria-label="喇叭">📣 喇叭</button>
+        </div>
+        <div id="hud-speedometer" class="speedometer hidden">
+          <div class="speed-row">
+            <span id="hud-speed-gear" class="speed-gear">D</span>
+            <span id="hud-speed-value" class="speed-val">0</span>
+            <span class="speed-unit">KM/H</span>
+            <span id="hud-speed-drift" class="speed-drift hidden">DRIFT</span>
+          </div>
+          <div class="hud-power-bar" title="動能回收 / 雙馬達輸出">
+            <div class="hud-power-center"></div>
+            <div id="hud-power-fill" class="hud-power-fill"></div>
+          </div>
+        </div>
       </div>
     </footer>
   </div>
@@ -217,6 +231,6 @@
 
   <div class="portrait-hint" aria-hidden="true">建議橫向握持裝置以獲得最佳雙手舒適操作區</div>
 
-  <script type="module" src="./src/main.js?v=20261215f"></script>
+  <script type="module" src="./src/main.js?v=20261215g"></script>
 </body>
 </html>
