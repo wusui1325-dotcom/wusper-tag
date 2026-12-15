@@ -1,6 +1,6 @@
 /**
  * Minimal framework HUD manager: mode badge, live real street name,
- * speedometer, FPS, and contextual prompts.
+ * realistic speedometer (gear + KM/H + DRIFT indicator), FPS, and prompts.
  */
 export class HudManager {
   constructor() {
@@ -11,6 +11,8 @@ export class HudManager {
     this.elPromptText = document.getElementById('hud-prompt-text');
     this.elSpeedo = document.getElementById('hud-speedometer');
     this.elSpeedVal = document.getElementById('hud-speed-value');
+    this.elSpeedGear = document.getElementById('hud-speed-gear');
+    this.elSpeedDrift = document.getElementById('hud-speed-drift');
   }
 
   update({ mode, streetName, fps, nearbyVehicle, activeVehicle }) {
@@ -26,11 +28,15 @@ export class HudManager {
     if (isDriving && activeVehicle) {
       this.elSpeedo.classList.remove('hidden');
       this.elSpeedVal.textContent = String(Math.round(activeVehicle.getSpeedKmh()));
+      if (this.elSpeedGear) this.elSpeedGear.textContent = activeVehicle.gear || 'D';
+      if (this.elSpeedDrift) {
+        this.elSpeedDrift.classList.toggle('hidden', !activeVehicle.isDrifting);
+      }
       this.elPrompt.classList.add('hidden');
     } else {
       this.elSpeedo.classList.add('hidden');
       if (nearbyVehicle) {
-        this.elPromptText.textContent = 'Enter Vehicle';
+        this.elPromptText.textContent = 'Enter Tesla Model 3';
         this.elPrompt.classList.remove('hidden');
       } else {
         this.elPrompt.classList.add('hidden');

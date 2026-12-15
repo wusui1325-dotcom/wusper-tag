@@ -2,12 +2,13 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { CityTextures } from './CityTextures.js';
 import { TileStreamer } from './TileStreamer.js';
+import { buildSfLandmarks } from './SfLandmarks.js';
 
 /**
  * Open-world 1:1 Dynamically Streamed City Manager:
- * - Streams real 1:1 San Francisco Z14 vector tiles continuously around the player
+ * - Streams real 1:1 San Francisco Z14 vector tiles + Esri satellite orthophotos
+ * - Anchors iconic 1:1 San Francisco landmarks at exact GPS coordinates
  * - Provides PBR PMREM environment map for clearcoat/metallic vehicles & AAA characters
- * - Manages coastal sky dome & player-tracking directional shadows
  */
 export class WorldManager {
   constructor(scene, collision, renderer) {
@@ -23,6 +24,8 @@ export class WorldManager {
       originLat: 37.7918,
       originLon: -122.3982,
     });
+
+    buildSfLandmarks(this.root, (lat, lon) => this.latLonToWorld(lat, lon), this.textures);
 
     this._setupEnvironment(renderer);
     this._setupAtmosphereAndSky();
@@ -52,9 +55,9 @@ export class WorldManager {
 
   _setupAtmosphereAndSky() {
     this.scene.background = new THREE.Color(0x9bc4e2);
-    this.scene.fog = new THREE.Fog(0xb8d8ec, 320, 1250);
+    this.scene.fog = new THREE.Fog(0xb8d8ec, 380, 1450);
 
-    const skyGeo = new THREE.SphereGeometry(1600, 24, 16);
+    const skyGeo = new THREE.SphereGeometry(1800, 24, 16);
     const skyMat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
@@ -94,7 +97,7 @@ export class WorldManager {
     this.scene.add(hemi);
 
     this.sunOffset = new THREE.Vector3(140, 220, 110);
-    this.sun = new THREE.DirectionalLight(0xfff5e4, 1.75);
+    this.sun = new THREE.DirectionalLight(0xfff5e4, 1.8);
     this.sun.position.copy(this.sunOffset);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);

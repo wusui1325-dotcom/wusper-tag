@@ -9,6 +9,7 @@ import { Character } from './entities/Character.js';
 import { Vehicle } from './entities/Vehicle.js';
 import { InteractionSystem } from './systems/InteractionSystem.js';
 import { CameraController } from './systems/CameraController.js';
+import { EquipmentSystem } from './systems/EquipmentSystem.js';
 import { HudManager } from './ui/HudManager.js';
 import { MinimapRenderer } from './ui/MinimapRenderer.js';
 import { TouchControls } from './ui/TouchControls.js';
@@ -25,7 +26,7 @@ const TESLA_PARTS = [
 ];
 
 /**
- * Wusper TAG — 1:1 Complete Open-World City with Dynamic Tile Streaming (San Francisco, CA)
+ * Wusper TAG — 1:1 Photorealistic San Francisco Open-World with Real Vehicle Physics & Equipment
  */
 function bootstrap() {
   const viewport = document.getElementById('viewport');
@@ -35,7 +36,6 @@ function bootstrap() {
   const input = new InputManager(engine.renderer.domElement);
   const assets = new AssetRegistry();
 
-  // Dynamic 1:1 OpenFreeMap vector tile world (unbounded streaming across entire SF & beyond)
   const collision = new CollisionSystem();
   const world = new WorldManager(engine.scene, collision, engine.renderer);
 
@@ -46,10 +46,10 @@ function bootstrap() {
 
   // Tesla Model 3 Highland vehicles stationed near Market St & iconic SF landmarks
   const vehicleSpecs = [
-    { id: 'tesla_market_01', lat: 37.79185, lon: -122.39814, heading: 0.78, maxSpeed: 48, acceleration: 30 },
-    { id: 'tesla_wharf_02', lat: 37.8080, lon: -122.4177, heading: 1.5, maxSpeed: 48, acceleration: 30 },
-    { id: 'tesla_park_03', lat: 37.7694, lon: -122.4862, heading: 0.0, maxSpeed: 48, acceleration: 30 },
-    { id: 'tesla_union_04', lat: 37.7879, lon: -122.4075, heading: -1.5, maxSpeed: 48, acceleration: 30 },
+    { id: 'tesla_market_01', lat: 37.79185, lon: -122.39814, heading: 0.78 },
+    { id: 'tesla_wharf_02', lat: 37.8080, lon: -122.4177, heading: 1.5 },
+    { id: 'tesla_park_03', lat: 37.7694, lon: -122.4862, heading: 0.0 },
+    { id: 'tesla_union_04', lat: 37.7879, lon: -122.4075, heading: -1.5 },
   ];
 
   const vehicles = vehicleSpecs.map((spec) => {
@@ -63,7 +63,7 @@ function bootstrap() {
   });
 
   // Load intact 1:1 Character & Tesla Model 3 GLB models in parallel
-  let modelsReady = { character: false, vehicle: false };
+  const modelsReady = { character: false, vehicle: false };
 
   assets
     .loadChunkedGLB(CHARACTER_PARTS, 'character_male_v2_aaa')
@@ -83,7 +83,7 @@ function bootstrap() {
     })
     .catch((err) => console.error('Tesla model load error:', err));
 
-  // Systems & UI
+  // Core Gameplay Systems & UI
   const interaction = new InteractionSystem(player, vehicles, events);
   const cameraController = new CameraController(engine.camera);
   const hud = new HudManager();
@@ -99,11 +99,11 @@ function bootstrap() {
     const active = interaction.getActiveTarget();
     active.position.set(pt.x, 0, pt.z);
     if (player.inVehicle) {
-      player.inVehicle.speed = 0;
+      player.inVehicle.resetDynamics();
       player.position.copy(active.position);
     } else {
       vehicles[0].position.set(pt.x + 6, 0, pt.z + 4);
-      vehicles[0].speed = 0;
+      vehicles[0].resetDynamics();
     }
     world.update(0, active.position);
   };
@@ -117,13 +117,21 @@ function bootstrap() {
     onTeleport: teleportTo,
   });
 
-  // Kick off initial tile stream immediately around Market St
+  const equipment = new EquipmentSystem({
+    player,
+    vehicles,
+    world,
+    events,
+    scene: engine.scene,
+    onOpenSettings: () => overlays.toggle(overlays.modalSettings),
+  });
+
+  // Kick off initial tile + satellite imagery stream immediately
   world.update(0, player.position);
 
   let streetTimer = 0;
   let currentStreet = 'Market St · 載入高精度模型中…';
 
-  // Main update pipeline
   engine.addUpdatable((dt) => {
     interaction.update(input);
 
@@ -137,6 +145,8 @@ function bootstrap() {
         v.update(dt, null);
       }
     }
+
+    equipment.update(dt);
 
     const activeTarget = interaction.getActiveTarget();
     const isDriving = Boolean(player.inVehicle);
@@ -193,6 +203,7 @@ function bootstrap() {
     vehicles,
     interaction,
     cameraController,
+    equipment,
     minimap,
     touchControls,
     overlays,

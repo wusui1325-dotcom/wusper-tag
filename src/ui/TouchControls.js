@@ -1,20 +1,13 @@
+import { EQUIPMENT_ITEMS } from '../systems/EquipmentSystem.js';
+
 /**
  * Ergonomic mobile & tablet touch controls:
  * - Left-thumb floating/follow joystick (隨動移動鍵) with upward sprint-lock
  * - Right-side open-area touch camera orbit
  * - Right-thumb radial arc buttons (Attack, Jump, Crouch, Sprint, Interact, Equipment Wheel)
  * - Driving-mode adaptive layout (Throttle, Brake/Reverse, Handbrake, Exit)
- * - Interactive radial equipment wheel (切換裝備輪盤)
+ * - Interactive radial equipment wheel synced with EquipmentSystem hotbar & backpack
  */
-
-const EQUIPMENT_SLOTS = [
-  { id: 'unarmed', label: '徒手', icon: '✊', angle: -90 },
-  { id: 'melee', label: '近戰', icon: '🏏', angle: -18 },
-  { id: 'sidearm', label: '手槍', icon: '🔫', angle: 54 },
-  { id: 'tool', label: '工具', icon: '🔧', angle: 126 },
-  { id: 'remote', label: '車鑰匙', icon: '🔑', angle: 198 },
-];
-
 export class TouchControls {
   constructor(input, events, player) {
     this.input = input;
@@ -26,9 +19,8 @@ export class TouchControls {
     this._wheelOpen = false;
     this._wheelPointerId = null;
     this._wheelHoverIndex = 0;
-    this._selectedEquip = EQUIPMENT_SLOTS[0];
+    this._selectedEquip = EQUIPMENT_ITEMS[0];
 
-    // DOM elements
     this.root = document.getElementById('touch-layer');
     this.joyZone = document.getElementById('touch-joystick-zone');
     this.joyBase = document.getElementById('joystick-base');
@@ -36,7 +28,6 @@ export class TouchControls {
     this.joySprintHint = document.getElementById('joystick-sprint-lock');
     this.lookZone = document.getElementById('touch-look-zone');
 
-    // Action buttons
     this.btnAttack = document.getElementById('btn-attack');
     this.btnJump = document.getElementById('btn-jump');
     this.btnCrouch = document.getElementById('btn-crouch');
@@ -47,14 +38,12 @@ export class TouchControls {
     this.btnWheelIcon = document.getElementById('btn-wheel-icon');
     this.btnWheelLabel = document.getElementById('btn-wheel-label');
 
-    // Driving buttons
     this.onFootCluster = document.getElementById('cluster-onfoot');
     this.drivingCluster = document.getElementById('cluster-driving');
     this.btnThrottle = document.getElementById('btn-throttle');
     this.btnBrake = document.getElementById('btn-brake');
     this.btnHandbrake = document.getElementById('btn-handbrake');
 
-    // Radial equipment wheel overlay
     this.wheelOverlay = document.getElementById('equip-wheel-overlay');
     this.wheelRing = document.getElementById('equip-wheel-ring');
     this.wheelCenterLabel = document.getElementById('equip-wheel-center');
@@ -77,6 +66,13 @@ export class TouchControls {
   _bindEvents() {
     this.events.on('character:crouch', ({ crouching }) => {
       this.btnCrouch?.classList.toggle('is-active', crouching);
+    });
+
+    this.events.on('equipment:changed', ({ slot }) => {
+      if (!slot) return;
+      this._selectedEquip = slot;
+      if (this.btnWheelIcon) this.btnWheelIcon.textContent = slot.icon;
+      if (this.btnWheelLabel) this.btnWheelLabel.textContent = slot.label;
     });
 
     this.events.on('mode:changed', ({ mode }) => {
@@ -105,7 +101,6 @@ export class TouchControls {
       this._joyMaxRadius = Math.max(38, this.joyBase.offsetWidth * 0.38);
 
       if (this.floatingJoystick) {
-        // Clamp spawn slightly inside zone so the base stays cleanly visible
         const pad = 54;
         const localX = Math.max(pad, Math.min(zoneRect.width - pad, e.clientX - zoneRect.left));
         const localY = Math.max(pad, Math.min(zoneRect.height - pad, e.clientY - zoneRect.top));
@@ -165,10 +160,9 @@ export class TouchControls {
 
     const nx = clamped / maxR;
     const right = Math.cos(angle) * nx;
-    const forward = -Math.sin(angle) * nx; // screen Y down = backward
+    const forward = -Math.sin(angle) * nx;
     this.input.setVirtualMove(right, forward);
 
-    // Dragging strongly forward past outer ring triggers auto-sprint
     const sprintDrag = forward > 0.88 && dist > maxR * 1.18 && !this.player.inVehicle;
     this.joyBase.classList.toggle('is-sprint-drag', sprintDrag);
     if (sprintDrag) {
@@ -243,19 +237,17 @@ export class TouchControls {
   }
 
   _bindActionButtons() {
-    this._bindHoldButton(this.btnAttack, 'attack');
+    this._bindTapButton(this.btnAttack, () => this.input.triggerVirtualAction('attack'));
     this._bindTapButton(this.btnJump, () => this.input.triggerVirtualAction('jump'));
     this._bindTapButton(this.btnCrouch, () => this.input.triggerVirtualAction('crouch'));
     this._bindTapButton(this.btnInteract, () => this.input.triggerVirtualAction('interact'));
 
-    // Sprint toggle button (ergonomic for thumb play)
     this._bindTapButton(this.btnSprint, () => {
       this.sprintLocked = !this.sprintLocked;
       this.input.setVirtualAction('sprint', this.sprintLocked);
       this.btnSprint.classList.toggle('is-active', this.sprintLocked);
     });
 
-    // Driving controls
     this._bindHoldButton(this.btnThrottle, 'throttle');
     this._bindHoldButton(this.btnBrake, 'brake');
     this._bindHoldButton(this.btnHandbrake, 'handbrake');
@@ -265,7 +257,7 @@ export class TouchControls {
     if (!this.wheelRing) return;
     this.wheelRing.innerHTML = '';
     const radius = 84;
-    this._wheelSlotEls = EQUIPMENT_SLOTS.map((slot, idx) => {
+    this._wheelSlotEls = EQUIPMENT_ITEMS.map((slot, idx) => {
       const el = document.createElement('button');
       el.type = 'button';
       el.className = 'wheel-slot';
@@ -277,13 +269,12 @@ export class TouchControls {
       el.innerHTML = `<span class="wheel-slot-icon">${slot.icon}</span><span class="wheel-slot-name">${slot.label}</span>`;
       el.addEventListener('pointerdown', (e) => {
         e.stopPropagation();
-        this._selectEquipment(idx);
+        this.events.emit('equipment:selectIndex', { index: idx });
         this._closeWheel();
       });
       this.wheelRing.appendChild(el);
       return el;
     });
-    this._selectEquipment(0);
   }
 
   _bindEquipmentWheel() {
@@ -314,7 +305,7 @@ export class TouchControls {
       const deg = (Math.atan2(dy, dx) * 180) / Math.PI;
       let bestIdx = 0;
       let bestDiff = 360;
-      EQUIPMENT_SLOTS.forEach((slot, idx) => {
+      EQUIPMENT_ITEMS.forEach((slot, idx) => {
         let diff = Math.abs(deg - slot.angle);
         if (diff > 180) diff = 360 - diff;
         if (diff < bestDiff) {
@@ -329,10 +320,8 @@ export class TouchControls {
       if (e.pointerId !== this._wheelPointerId) return;
       this._wheelPointerId = null;
       const heldMs = performance.now() - (this._wheelOpenTime || 0);
-      // If held > 180ms (press-drag-release), confirm hovered slot and close;
-      // if quick tap, leave wheel open so user can tap a slot directly.
       if (heldMs > 180) {
-        this._selectEquipment(this._wheelHoverIndex);
+        this.events.emit('equipment:selectIndex', { index: this._wheelHoverIndex });
         this._closeWheel();
       }
     };
@@ -340,7 +329,6 @@ export class TouchControls {
     this.btnWheel.addEventListener('pointerup', endWheel);
     this.btnWheel.addEventListener('pointercancel', endWheel);
 
-    // Clicking backdrop closes wheel
     this.wheelOverlay.addEventListener('pointerdown', (e) => {
       if (e.target === this.wheelOverlay) {
         this._closeWheel();
@@ -351,7 +339,7 @@ export class TouchControls {
   _openWheel() {
     this._wheelOpen = true;
     this.wheelOverlay.classList.remove('hidden');
-    this._highlightWheelSlot(EQUIPMENT_SLOTS.findIndex((s) => s.id === this._selectedEquip.id));
+    this._highlightWheelSlot(EQUIPMENT_ITEMS.findIndex((s) => s.id === this._selectedEquip.id));
   }
 
   _closeWheel() {
@@ -360,22 +348,13 @@ export class TouchControls {
   }
 
   _highlightWheelSlot(index) {
-    this._wheelHoverIndex = index;
+    this._wheelHoverIndex = Math.max(0, index);
     this._wheelSlotEls?.forEach((el, i) => {
-      el.classList.toggle('is-hovered', i === index);
+      el.classList.toggle('is-hovered', i === this._wheelHoverIndex);
     });
-    if (this.wheelCenterLabel && EQUIPMENT_SLOTS[index]) {
-      this.wheelCenterLabel.textContent = EQUIPMENT_SLOTS[index].label;
+    if (this.wheelCenterLabel && EQUIPMENT_ITEMS[this._wheelHoverIndex]) {
+      this.wheelCenterLabel.textContent = EQUIPMENT_ITEMS[this._wheelHoverIndex].label;
     }
-  }
-
-  _selectEquipment(index) {
-    const slot = EQUIPMENT_SLOTS[index] || EQUIPMENT_SLOTS[0];
-    this._selectedEquip = slot;
-    this.player.equippedSlot = slot.id;
-    if (this.btnWheelIcon) this.btnWheelIcon.textContent = slot.icon;
-    if (this.btnWheelLabel) this.btnWheelLabel.textContent = slot.label;
-    this.events.emit('equipment:changed', { slot });
   }
 
   updateContext({ isDriving, nearbyVehicle }) {

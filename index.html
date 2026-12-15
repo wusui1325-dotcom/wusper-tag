@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
-  <title>Wusper TAG — 1:1 Open-World City Framework</title>
+  <title>Wusper TAG — 1:1 Open-World City</title>
   <link rel="stylesheet" href="./styles/main.css" />
   <script type="importmap">
     {
@@ -24,7 +24,6 @@
   <!-- Main HUD Layer -->
   <div id="hud" aria-live="polite">
     <header class="hud-top">
-      <!-- Circular Radar Minimap (圓形小地圖) -->
       <div class="hud-left-group">
         <div class="minimap-shell" aria-label="圓形小地圖">
           <canvas id="minimap-canvas"></canvas>
@@ -37,7 +36,6 @@
         </div>
       </div>
 
-      <!-- Top-Right Utility Actions: Backpack (背包) & Settings (設定) -->
       <div class="hud-right-group">
         <button id="btn-backpack" type="button" class="util-btn" aria-label="背包">
           <span class="util-icon">🎒</span>
@@ -50,24 +48,32 @@
       </div>
     </header>
 
+    <!-- Action / Equipment Toast -->
+    <div id="hud-toast" class="hud-toast hidden" role="status"></div>
+
     <!-- Desktop Contextual Prompt -->
     <div id="hud-prompt" class="prompt hidden">
-      <kbd>F</kbd> <span id="hud-prompt-text">Enter Vehicle</span>
+      <kbd>F</kbd> <span id="hud-prompt-text">Enter Tesla Model 3</span>
     </div>
 
     <footer class="hud-bottom">
       <div class="controls-hint">
         <span><kbd>WASD</kbd> 移動 / 駕駛</span>
         <span><kbd>Shift</kbd> 奔跑</span>
-        <span><kbd>C</kbd> 蹲下</span>
-        <span><kbd>Space</kbd> 跳躍 / 手煞車</span>
-        <span><kbd>J</kbd> 攻擊</span>
+        <span><kbd>Space</kbd> 跳躍 / 手煞甩尾</span>
+        <span><kbd>1-5</kbd> 裝備欄</span>
+        <span><kbd>J</kbd> 使用裝備</span>
         <span><kbd>F</kbd> 上下車</span>
       </div>
 
+      <!-- Unified 5-Slot Equipment Hotbar (裝備欄) -->
+      <nav id="equip-hotbar" class="equip-hotbar" aria-label="裝備欄"></nav>
+
       <div id="hud-speedometer" class="speedometer hidden">
+        <span id="hud-speed-gear" class="speed-gear">D</span>
         <span id="hud-speed-value" class="speed-val">0</span>
         <span class="speed-unit">KM/H</span>
+        <span id="hud-speed-drift" class="speed-drift hidden">DRIFT</span>
       </div>
     </footer>
   </div>
@@ -89,9 +95,9 @@
     </button>
 
     <div id="cluster-onfoot" class="right-thumb-cluster">
-      <button id="btn-attack" type="button" class="touch-btn btn-primary btn-attack" aria-label="攻擊">
+      <button id="btn-attack" type="button" class="touch-btn btn-primary btn-attack" aria-label="使用與攻擊">
         <span class="t-icon">👊</span>
-        <span class="t-label">攻擊</span>
+        <span class="t-label">使用</span>
       </button>
 
       <button id="btn-jump" type="button" class="touch-btn btn-jump" aria-label="跳躍">
@@ -106,7 +112,7 @@
 
       <button id="btn-wheel" type="button" class="touch-btn btn-wheel" aria-label="切換裝備輪盤">
         <span id="btn-wheel-icon" class="t-icon">✊</span>
-        <span id="btn-wheel-label" class="t-label">裝備</span>
+        <span id="btn-wheel-label" class="t-label">徒手</span>
       </button>
     </div>
 
@@ -121,9 +127,9 @@
         <span class="t-label">煞車</span>
       </button>
 
-      <button id="btn-handbrake" type="button" class="touch-btn btn-handbrake" aria-label="手煞車">
+      <button id="btn-handbrake" type="button" class="touch-btn btn-handbrake" aria-label="手煞甩尾">
         <span class="t-icon">🅿</span>
-        <span class="t-label">手煞</span>
+        <span class="t-label">甩尾</span>
       </button>
     </div>
 
@@ -141,11 +147,11 @@
     </div>
   </div>
 
-  <!-- Backpack Modal (背包框架) -->
+  <!-- Backpack Modal (背包與裝備切換) -->
   <div id="modal-backpack" class="modal-backdrop hidden" role="dialog" aria-label="背包">
     <div class="modal-card">
       <div class="modal-header">
-        <h2>🎒 背包</h2>
+        <h2>🎒 背包與裝備</h2>
         <button type="button" class="modal-close" data-close-modal aria-label="關閉">✕</button>
       </div>
       <div class="modal-body">
@@ -153,21 +159,13 @@
           <span class="muted">目前裝備</span>
           <strong id="backpack-equipped">✊ 徒手</strong>
         </div>
-        <div class="inventory-grid">
-          <div class="inv-slot is-filled"><span>✊</span><small>徒手</small></div>
-          <div class="inv-slot is-filled"><span>🔑</span><small>車鑰匙</small></div>
-          <div class="inv-slot"><span>—</span><small>空槽</small></div>
-          <div class="inv-slot"><span>—</span><small>空槽</small></div>
-          <div class="inv-slot"><span>—</span><small>空槽</small></div>
-          <div class="inv-slot"><span>—</span><small>空槽</small></div>
-          <div class="inv-slot"><span>—</span><small>空槽</small></div>
-          <div class="inv-slot"><span>—</span><small>空槽</small></div>
-        </div>
+        <p id="backpack-desc" class="backpack-desc">點擊下方物品即可即時切換裝備，按 J 或「使用」鍵觸發功能。</p>
+        <div id="inventory-grid" class="inventory-grid"></div>
       </div>
     </div>
   </div>
 
-  <!-- Settings Modal (設定框架) -->
+  <!-- Settings Modal (設定與傳送) -->
   <div id="modal-settings" class="modal-backdrop hidden" role="dialog" aria-label="設定">
     <div class="modal-card">
       <div class="modal-header">
@@ -180,6 +178,7 @@
           <select id="setting-teleport">
             <option value="">選擇地標區域…</option>
             <option value="37.7918,-122.3982">市中心 Market St（金融區）</option>
+            <option value="37.7955,-122.3937">渡輪大廈 Ferry Building</option>
             <option value="37.8080,-122.4177">漁人碼頭 Fisherman's Wharf</option>
             <option value="37.7694,-122.4862">金門公園 Golden Gate Park</option>
             <option value="37.8078,-122.4750">金門大橋南端 Golden Gate</option>
