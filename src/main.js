@@ -1,18 +1,18 @@
-import { Engine } from './core/Engine.js';
+import { Engine } from './core/Engine.js?v=20261215c';
 import { EventBus } from './core/EventBus.js';
 import { DeviceManager } from './core/DeviceManager.js';
 import { InputManager } from './core/InputManager.js';
-import { AssetRegistry } from './core/AssetRegistry.js';
+import { AssetRegistry } from './core/AssetRegistry.js?v=20261215c';
 import { CollisionSystem } from './world/CollisionSystem.js';
-import { WorldManager } from './world/WorldManager.js';
+import { WorldManager } from './world/WorldManager.js?v=20261215c';
 import { Character } from './entities/Character.js';
-import { Vehicle } from './entities/Vehicle.js';
+import { Vehicle } from './entities/Vehicle.js?v=20261215c';
 import { InteractionSystem } from './systems/InteractionSystem.js';
-import { CameraController } from './systems/CameraController.js';
-import { EquipmentSystem } from './systems/EquipmentSystem.js';
-import { HudManager } from './ui/HudManager.js';
+import { CameraController } from './systems/CameraController.js?v=20261215c';
+import { EquipmentSystem } from './systems/EquipmentSystem.js?v=20261215c';
+import { HudManager } from './ui/HudManager.js?v=20261215c';
 import { MinimapRenderer } from './ui/MinimapRenderer.js';
-import { TouchControls } from './ui/TouchControls.js';
+import { TouchControls } from './ui/TouchControls.js?v=20261215c';
 import { OverlayPanels } from './ui/OverlayPanels.js';
 
 const CHARACTER_PARTS = [
@@ -150,6 +150,11 @@ function bootstrap() {
 
     const activeTarget = interaction.getActiveTarget();
     const isDriving = Boolean(player.inVehicle);
+
+    // Distance-cull faraway high-poly vehicles (>260m) to save ~1,800 draw calls on mobile/tablet
+    for (const v of vehicles) {
+      v.root.visible = v === player.inVehicle || v.position.distanceToSquared(activeTarget.position) < 67600;
+    }
     cameraController.update(dt, activeTarget, isDriving, input);
     world.update(dt, activeTarget.position);
 

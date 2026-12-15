@@ -52,6 +52,7 @@ export class TileStreamer {
         roughnessMap: pbr.roughnessMap,
         roughness,
         metalness,
+        vertexColors: true,
       });
     };
 
@@ -763,10 +764,26 @@ export class TileStreamer {
 
       const uv = geo.attributes.uv;
       for (let k = 0; k < uv.count; k++) {
-        uv.setXY(k, uv.getX(k) / 16, uv.getY(k) / 30);
+        uv.setXY(k, uv.getX(k) / 18, uv.getY(k) / 36);
       }
 
       const nonIndexed = geo.index ? geo.toNonIndexed() : geo;
+      // Add realistic per-building subtle architectural tint + street-level ambient occlusion
+      const posAttr = nonIndexed.attributes.position;
+      const colors = new Float32Array(posAttr.count * 3);
+      const tints = [
+        [1.00, 1.00, 1.00], [0.95, 0.94, 0.91], [0.90, 0.93, 0.97],
+        [0.97, 0.93, 0.87], [0.89, 0.90, 0.92], [0.96, 0.91, 0.88],
+      ];
+      const tint = tints[Math.abs(Math.floor(cxRaw * 11 + cyRaw * 17)) % tints.length];
+      for (let k = 0; k < posAttr.count; k++) {
+        const py = posAttr.getY(k);
+        const ao = Math.min(1.0, 0.72 + Math.max(0, py) / 14.0 * 0.28);
+        colors[k * 3] = tint[0] * ao;
+        colors[k * 3 + 1] = tint[1] * ao;
+        colors[k * 3 + 2] = tint[2] * ao;
+      }
+      nonIndexed.setAttribute('color', new THREE.BufferAttribute(colors, 3));
       if (geo.index) geo.dispose();
 
       // Authentic SF architectural style distribution by height & deterministic footprint hash

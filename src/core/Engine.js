@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 /**
- * Core 3D Engine: owns the WebGLRenderer, Scene, PerspectiveCamera, and update loop.
+ * Core 3D Engine: owns WebGLRenderer, Scene, PerspectiveCamera, adaptive DPR, and update loop.
  */
 export class Engine {
   constructor(container) {
@@ -12,16 +12,19 @@ export class Engine {
       60,
       container.clientWidth / Math.max(container.clientHeight, 1),
       0.1,
-      1000
+      2000
     );
 
+    const isTouch = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+    const maxDpr = isTouch ? 1.5 : 2.0;
+
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
     this.renderer.setSize(container.clientWidth, container.clientHeight);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.05;
+    this.renderer.toneMappingExposure = 1.02;
     container.appendChild(this.renderer.domElement);
 
     this._updatables = [];
@@ -55,7 +58,7 @@ export class Engine {
 
       const rawDt = (now - this._lastTime) / 1000;
       this._lastTime = now;
-      const dt = Math.min(rawDt, 0.05); // clamp large tab-switch spikes
+      const dt = Math.min(rawDt, 0.05);
 
       if (rawDt > 0) {
         this.fps = this.fps * 0.9 + (1 / rawDt) * 0.1;

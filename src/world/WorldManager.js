@@ -1,14 +1,15 @@
 import * as THREE from 'three';
+import { Sky } from 'three/addons/objects/Sky.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { CityTextures } from './CityTextures.js';
-import { TileStreamer } from './TileStreamer.js';
-import { buildSfLandmarks } from './SfLandmarks.js';
+import { CityTextures } from './CityTextures.js?v=20261215c';
+import { TileStreamer } from './TileStreamer.js?v=20261215c';
+import { buildSfLandmarks } from './SfLandmarks.js?v=20261215c';
 
 /**
- * Open-world 1:1 Dynamically Streamed City Manager:
- * - Streams real 1:1 San Francisco Z14 vector tiles + Esri satellite orthophotos
- * - Anchors iconic 1:1 San Francisco landmarks at exact GPS coordinates
- * - Provides PBR PMREM environment map for clearcoat/metallic vehicles & AAA characters
+ * Open-world 1:1 Photorealistic San Francisco City Manager:
+ * - Physically-based Preetham/Hosek atmospheric Sky + golden California sun
+ * - Sky-baked PMREM environment map for realistic glass tower & Tesla clearcoat reflections
+ * - Streams 1:1 Esri satellite orthophotos + OpenFreeMap buildings + iconic SF landmarks
  */
 export class WorldManager {
   constructor(scene, collision, renderer) {
@@ -27,18 +28,41 @@ export class WorldManager {
 
     buildSfLandmarks(this.root, (lat, lon) => this.latLonToWorld(lat, lon), this.textures);
 
-    this._setupEnvironment(renderer);
-    this._setupAtmosphereAndSky();
+    this._setupPhysicalSkyAndEnvironment(renderer);
     this._setupLights();
   }
 
-  _setupEnvironment(renderer) {
-    if (!renderer) return;
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-    this.scene.environment = envTex;
-    this.scene.environmentIntensity = 0.72;
-    pmrem.dispose();
+  _setupPhysicalSkyAndEnvironment(renderer) {
+    this.sky = new Sky();
+    this.sky.scale.setScalar(3000);
+    this.scene.add(this.sky);
+
+    const uniforms = this.sky.material.uniforms;
+    uniforms.turbidity.value = 3.2;
+    uniforms.rayleigh.value = 1.6;
+    uniforms.mieCoefficient.value = 0.0045;
+    uniforms.mieDirectionalG.value = 0.82;
+
+    const phi = THREE.MathUtils.degToRad(90 - 28); // Golden California afternoon sun
+    const theta = THREE.MathUtils.degToRad(138);
+    this._sunDir = new THREE.Vector3().setFromSphericalCoords(1, phi, theta);
+    uniforms.sunPosition.value.copy(this._sunDir);
+
+    this.scene.fog = new THREE.FogExp2(0xcbdbe8, 0.00058);
+
+    if (renderer) {
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      const envScene = new RoomEnvironment();
+      const skyClone = new Sky();
+      skyClone.scale.setScalar(100);
+      skyClone.material.uniforms.turbidity.value = 3.2;
+      skyClone.material.uniforms.rayleigh.value = 1.6;
+      skyClone.material.uniforms.sunPosition.value.copy(this._sunDir);
+      envScene.add(skyClone);
+      this.scene.environment = pmrem.fromScene(envScene, 0.04).texture;
+      this.scene.environmentIntensity = 0.85;
+      pmrem.dispose();
+    }
   }
 
   getGroundHeight(_x, _z) {
@@ -53,57 +77,21 @@ export class WorldManager {
     return this.streamer.getNearestStreetName(x, z);
   }
 
-  _setupAtmosphereAndSky() {
-    this.scene.background = new THREE.Color(0x9bc4e2);
-    this.scene.fog = new THREE.Fog(0xb8d8ec, 380, 1450);
-
-    const skyGeo = new THREE.SphereGeometry(1800, 24, 16);
-    const skyMat = new THREE.ShaderMaterial({
-      side: THREE.BackSide,
-      depthWrite: false,
-      uniforms: {
-        topColor: { value: new THREE.Color(0x1d5fa3) },
-        horizonColor: { value: new THREE.Color(0xdbeafe) },
-        bottomColor: { value: new THREE.Color(0x0c4a6e) },
-      },
-      vertexShader: `
-        varying vec3 vWorldPos;
-        void main() {
-          vec4 wp = modelMatrix * vec4(position, 1.0);
-          vWorldPos = wp.xyz;
-          gl_Position = projectionMatrix * viewMatrix * wp;
-        }
-      `,
-      fragmentShader: `
-        uniform vec3 topColor;
-        uniform vec3 horizonColor;
-        uniform vec3 bottomColor;
-        varying vec3 vWorldPos;
-        void main() {
-          float h = normalize(vWorldPos).y;
-          vec3 col = h >= 0.0
-            ? mix(horizonColor, topColor, pow(clamp(h, 0.0, 1.0), 0.55))
-            : mix(horizonColor, bottomColor, clamp(-h * 3.0, 0.0, 1.0));
-          gl_FragColor = vec4(col, 1.0);
-        }
-      `,
-    });
-    this.skyDome = new THREE.Mesh(skyGeo, skyMat);
-    this.scene.add(this.skyDome);
-  }
-
   _setupLights() {
-    const hemi = new THREE.HemisphereLight(0xe0f2fe, 0x334155, 0.95);
+    const hemi = new THREE.HemisphereLight(0xdbeafe, 0x4b5563, 0.85);
     this.scene.add(hemi);
 
-    this.sunOffset = new THREE.Vector3(140, 220, 110);
-    this.sun = new THREE.DirectionalLight(0xfff5e4, 1.8);
+    const isTouch = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+    const shadowRes = isTouch ? 1024 : 2048;
+
+    this.sunOffset = this._sunDir.clone().multiplyScalar(240);
+    this.sun = new THREE.DirectionalLight(0xfff4e0, 2.0);
     this.sun.position.copy(this.sunOffset);
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(2048, 2048);
+    this.sun.shadow.mapSize.set(shadowRes, shadowRes);
     this.sun.shadow.camera.near = 20;
-    this.sun.shadow.camera.far = 560;
-    const d = 150;
+    this.sun.shadow.camera.far = 520;
+    const d = isTouch ? 100 : 145;
     this.sun.shadow.camera.left = -d;
     this.sun.shadow.camera.right = d;
     this.sun.shadow.camera.top = d;
@@ -118,8 +106,8 @@ export class WorldManager {
     if (!focusPosition) return;
     this.streamer.update(focusPosition);
 
-    if (this.skyDome) {
-      this.skyDome.position.set(focusPosition.x, 0, focusPosition.z);
+    if (this.sky) {
+      this.sky.position.set(focusPosition.x, 0, focusPosition.z);
     }
     if (this.sun) {
       const sx = Math.round(focusPosition.x / 2) * 2;
