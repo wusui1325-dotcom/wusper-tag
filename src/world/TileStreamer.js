@@ -21,6 +21,7 @@ export class TileStreamer {
     this.collision = collision;
     this.textures = textures;
     this.traffic = options.traffic || null;
+    this.pedestrians = options.pedestrians || null;
 
     this.originLat = options.originLat ?? 37.7918;
     this.originLon = options.originLon ?? -122.3982;
@@ -57,6 +58,9 @@ export class TileStreamer {
         normalMap: pbr.normalMap,
         normalScale: new THREE.Vector2(normalStrength, normalStrength),
         roughnessMap: pbr.roughnessMap,
+        emissiveMap: pbr.emissiveMap,
+        emissive: new THREE.Color(0xffffff),
+        emissiveIntensity: 0.08,
         roughness,
         metalness,
         envMapIntensity: envIntensity,
@@ -131,11 +135,36 @@ export class TileStreamer {
         roughness: 0.98,
         metalness: 0.03,
       }),
+      sidewalkSlab: new THREE.MeshStandardMaterial({
+        map: this.textures.getSidewalkSlabPBR().map,
+        normalMap: this.textures.getSidewalkSlabPBR().normalMap,
+        normalScale: new THREE.Vector2(0.55, 0.55),
+        roughnessMap: this.textures.getSidewalkSlabPBR().roughnessMap,
+        color: 0xd0d4da,
+        roughness: 0.9,
+        metalness: 0.02,
+      }),
+      parkedBody: new THREE.MeshPhysicalMaterial({
+        color: 0xffffff,
+        roughness: 0.24,
+        metalness: 0.55,
+        clearcoat: 0.9,
+        clearcoatRoughness: 0.12,
+      }),
+      parkedGlass: new THREE.MeshPhysicalMaterial({
+        color: 0x101822,
+        roughness: 0.08,
+        metalness: 0.25,
+        envMapIntensity: 1.5,
+      }),
       storefront: new THREE.MeshStandardMaterial({
         map: storefrontPBR.map,
         normalMap: storefrontPBR.normalMap,
         normalScale: new THREE.Vector2(0.9, 0.9),
         roughnessMap: storefrontPBR.roughnessMap,
+        emissiveMap: storefrontPBR.emissiveMap,
+        emissive: new THREE.Color(0xfff0d4),
+        emissiveIntensity: 0.22,
         roughness: 1.0,
         metalness: 0.25,
         envMapIntensity: 1.65,
@@ -260,7 +289,15 @@ export class TileStreamer {
     const crosswalkGeo = new THREE.PlaneGeometry(1, 3.8);
     crosswalkGeo.rotateX(-Math.PI / 2);
 
+    // Instanced parallel-parked roadside sedan geometry (body + cabin)
+    const pkBody = new THREE.BoxGeometry(1.82, 0.64, 4.45);
+    pkBody.translate(0, 0.58, 0);
+    const pkCabin = new THREE.BoxGeometry(1.56, 0.52, 2.2);
+    pkCabin.translate(0, 1.14, -0.14);
+
     this._propGeos = {
+      parkedBody: nonIdx(pkBody),
+      parkedGlass: nonIdx(pkCabin),
       pole: poleMerged,
       lampHead: lampHeadGeo,
       signalPole: signalPoleMerged,
@@ -274,6 +311,17 @@ export class TileStreamer {
       spire: spireGeo,
       crosswalk: crosswalkGeo,
     };
+  }
+
+  setNightFactor(nightFactor) {
+    const nf = Math.max(0, Math.min(1, nightFactor));
+    const winGlow = 0.06 + nf * 1.28;
+    for (const k of ['skyscraper', 'midGlass', 'beauxArts', 'brickCommercial', 'sfVictorian']) {
+      if (this.mats[k]) this.mats[k].emissiveIntensity = winGlow;
+    }
+    if (this.mats.storefront) this.mats.storefront.emissiveIntensity = 0.22 + nf * 1.45;
+    if (this.mats.lampBulb) this.mats.lampBulb.emissiveIntensity = 0.55 + nf * 3.2;
+    if (this.mats.signalLens) this.mats.signalLens.emissiveIntensity = 1.4 + nf * 1.6;
   }
 
   async _resolveTileTemplate() {
@@ -516,12 +564,16 @@ export class TileStreamer {
       trees: treePositions,
       hvacs: [],
       spires: [],
+      parkedCars: [],
     };
     const trafficSegments = [];
     this._extractRoadsLayer(vt.layers.transportation, toWorld, toMini, mCtx, group, propLists, trafficSegments);
 
     if (this.traffic && trafficSegments.length) {
       this.traffic.registerTileSegments(key, trafficSegments);
+    }
+    if (this.pedestrians && trafficSegments.length) {
+      this.pedestrians.registerTilePaths(key, trafficSegments);
     }
 
     // 4. Real 1:1 Buildings (Storefront Lobby Bases + Photographed PBR Upper Towers + Aerial Roofs + HVAC + Spires)
@@ -798,11 +850,47 @@ export class TileStreamer {
     return curbGeos;
   }
 
+  _buildSidewalkSegments(pts, halfW, y) {
+    const geos = [];
+    const swW = 3.2;
+    const swH = 0.13;
+    const trim = 6.8;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const [x0, z0] = pts[i];
+      const [x1, z1] = pts[i + 1];
+      const dx = x1 - x0, dz = z1 - z0;
+      const len = Math.hypot(dx, dz);
+      if (len < trim * 2 + 5) continue;
+      const usableLen = len - trim * 2;
+      const ux = dx / len, uz = dz / len;
+      const nx = -uz, nz = ux;
+      const midX = (x0 + x1) * 0.5;
+      const midZ = (z0 + z1) * 0.5;
+      const yaw = Math.atan2(ux, uz);
+      for (const side of [-1, 1]) {
+        const g = new THREE.BoxGeometry(swW, swH, usableLen);
+        // Scale UVs to true 2.5m concrete slab tiles
+        const uv = g.attributes.uv;
+        for (let k = 0; k < uv.count; k++) {
+          uv.setXY(k, uv.getX(k) * 1.3, uv.getY(k) * (usableLen / 3.2));
+        }
+        g.rotateY(yaw);
+        g.translate(
+          midX + nx * side * (halfW + 0.36 + swW * 0.5),
+          y + swH * 0.5 - 0.02,
+          midZ + nz * side * (halfW + 0.36 + swW * 0.5)
+        );
+        geos.push(g.index ? g.toNonIndexed() : g);
+      }
+    }
+    return geos;
+  }
+
   _extractRoadsLayer(layer, toWorld, toMini, mCtx, group, props, trafficSegments) {
     if (!layer) return;
     const ext = layer.extent;
 
-    const buckets = { major: [], minor: [], service: [], curbs: [] };
+    const buckets = { major: [], minor: [], service: [], curbs: [], sidewalks: [] };
     const signalGrid = new Set();
     const SPEC = {
       motorway:  { w: 17.5, y:  0.000, bucket: 'major',   miniCol: '#4b5c75', miniW: 3.0, lamps: true,  curbs: true,  signals: false, traffic: true },
@@ -852,6 +940,10 @@ export class TileStreamer {
         if (spec.curbs && buckets.curbs.length < 400) {
           const cg = this._buildCurbSegments(worldPts, halfW, y);
           for (const g of cg) buckets.curbs.push(g);
+          if (buckets.sidewalks.length < 360) {
+            const sg = this._buildSidewalkSegments(worldPts, halfW, y);
+            for (const g of sg) buckets.sidewalks.push(g);
+          }
         }
 
         // Register real drivable road segments for living AI traffic
@@ -934,6 +1026,14 @@ export class TileStreamer {
                   s: 0.72 + ((props.lamps.length * 13) % 7) * 0.04,
                 });
               }
+              // Parallel-parked curbside car along wide major avenues
+              if (props.parkedCars.length < 44 && halfW >= 6.5 && t > 12 && t + 12 < segLen && (props.lamps.length % 3 === 1)) {
+                props.parkedCars.push({
+                  x: x0 + ux * (t + 5) - nx * (halfW - 1.15),
+                  z: z0 + uz * (t + 5) - nz * (halfW - 1.15),
+                  yaw: roadYaw,
+                });
+              }
               t += 38;
             }
             distSinceLamp = (distSinceLamp + segLen) % 38;
@@ -947,9 +1047,10 @@ export class TileStreamer {
       minor: this.mats.minorRoad,
       service: this.mats.serviceRoad,
       curbs: this.mats.curb,
+      sidewalks: this.mats.sidewalkSlab,
     };
 
-    for (const bKey of ['service', 'minor', 'major', 'curbs']) {
+    for (const bKey of ['service', 'minor', 'major', 'curbs', 'sidewalks']) {
       const list = buckets[bKey];
       if (!list.length) continue;
       const merged = mergeGeometries(list, false);
@@ -1282,6 +1383,30 @@ export class TileStreamer {
       group.add(hvacs);
     }
 
+    if (p.parkedCars.length > 0) {
+      const bodies = new THREE.InstancedMesh(this._propGeos.parkedBody, this.mats.parkedBody, p.parkedCars.length);
+      const cabins = new THREE.InstancedMesh(this._propGeos.parkedGlass, this.mats.parkedGlass, p.parkedCars.length);
+      bodies.castShadow = true;
+      bodies.receiveShadow = true;
+      const carPalette = [0xd8dce2, 0x1e242c, 0x2c3e55, 0x6b2226, 0x4b5563, 0xe8e5de, 0x2f463a];
+      const tmpCol = new THREE.Color();
+      for (let i = 0; i < p.parkedCars.length; i++) {
+        const c = p.parkedCars[i];
+        dummy.position.set(c.x, 0, c.z);
+        dummy.rotation.set(0, c.yaw, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        bodies.setMatrixAt(i, dummy.matrix);
+        cabins.setMatrixAt(i, dummy.matrix);
+        tmpCol.setHex(carPalette[i % carPalette.length]);
+        bodies.setColorAt(i, tmpCol);
+      }
+      bodies.instanceMatrix.needsUpdate = true;
+      cabins.instanceMatrix.needsUpdate = true;
+      if (bodies.instanceColor) bodies.instanceColor.needsUpdate = true;
+      group.add(bodies, cabins);
+    }
+
     if (p.spires.length > 0) {
       const spires = new THREE.InstancedMesh(this._propGeos.spire, this.mats.spire, p.spires.length);
       for (let i = 0; i < p.spires.length; i++) {
@@ -1313,6 +1438,7 @@ export class TileStreamer {
     this.root.remove(entry.group);
     this.collision.removeTilePolygons(key);
     if (this.traffic) this.traffic.unregisterTileSegments(key);
+    if (this.pedestrians) this.pedestrians.unregisterTilePaths(key);
     this.loadedTiles.delete(key);
   }
 

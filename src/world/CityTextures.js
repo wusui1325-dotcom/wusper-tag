@@ -2,9 +2,9 @@ import * as THREE from 'three';
 
 /**
  * Real-World Photographed PBR Texture Loader (Poly Haven CC0 + Composited Architectural Sets).
- * Loads true 1024x1024 photographed diffuse, OpenGL normal, and roughness maps for
- * asphalt roads, concrete sidewalks, weathered crosswalks, ground-floor storefronts,
- * and 5 authentic San Francisco architectural styles.
+ * Loads true 1024x1024 photographed diffuse, OpenGL normal, roughness, and paired window
+ * emissive maps for asphalt roads, elevated concrete sidewalks, weathered crosswalks,
+ * ground-floor storefronts, and 5 authentic San Francisco architectural styles.
  */
 export class CityTextures {
   constructor(maxAnisotropy = 8) {
@@ -58,6 +58,14 @@ export class CityTextures {
     };
   }
 
+  getSidewalkSlabPBR() {
+    return {
+      map: this._loadTex('./assets/textures/concrete_diff.jpg', true, 1, 1),
+      normalMap: this._loadTex('./assets/textures/concrete_nor.jpg', false, 1, 1),
+      roughnessMap: this._loadTex('./assets/textures/concrete_rough.jpg', false, 1, 1),
+    };
+  }
+
   getSidewalk() {
     return this.getSidewalkPBR().map;
   }
@@ -71,6 +79,7 @@ export class CityTextures {
       map: this._loadTex('./assets/textures/facade_storefront_diff.jpg', true, 1, 1),
       normalMap: this._loadTex('./assets/textures/facade_storefront_nor.jpg', false, 1, 1),
       roughnessMap: this._loadTex('./assets/textures/facade_storefront_rough.jpg', false, 1, 1),
+      emissiveMap: this._loadTex('./assets/textures/facade_storefront_emissive.jpg', true, 1, 1),
     };
   }
 
@@ -87,12 +96,10 @@ export class CityTextures {
       map: this._loadTex(`./assets/textures/${prefix}_diff.jpg`, true, 1, 1),
       normalMap: this._loadTex(`./assets/textures/${prefix}_nor.jpg`, false, 1, 1),
       roughnessMap: this._loadTex(`./assets/textures/${prefix}_rough.jpg`, false, 1, 1),
+      emissiveMap: this._loadTex(`./assets/textures/${prefix}_emissive.jpg`, true, 1, 1),
     };
   }
 
-  /**
-   * Soft physically grounded radial contact AO shadow texture for vehicles & characters.
-   */
   getContactShadowTex() {
     if (this._cache.has('__contact_ao')) return this._cache.get('__contact_ao');
     const c = document.createElement('canvas');

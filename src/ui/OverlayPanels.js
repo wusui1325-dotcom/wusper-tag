@@ -3,13 +3,14 @@
  * including 1:1 San Francisco landmark quick-jump teleportation.
  */
 export class OverlayPanels {
-  constructor({ deviceManager, input, touchControls, minimap, events, onTeleport }) {
+  constructor({ deviceManager, input, touchControls, minimap, events, onTeleport, onTimeChange }) {
     this.deviceManager = deviceManager;
     this.input = input;
     this.touchControls = touchControls;
     this.minimap = minimap;
     this.events = events;
     this.onTeleport = onTeleport;
+    this.onTimeChange = onTimeChange;
 
     this.btnBackpack = document.getElementById('btn-backpack');
     this.btnSettings = document.getElementById('btn-settings');
@@ -55,6 +56,14 @@ export class OverlayPanels {
         this.closeAll();
       }
       teleportSelect.value = '';
+    });
+
+    const timeSelect = document.getElementById('setting-time-of-day');
+    timeSelect?.addEventListener('change', (e) => {
+      const hr = Number(e.target.value);
+      if (Number.isFinite(hr) && this.onTimeChange) {
+        this.onTimeChange(hr);
+      }
     });
 
     const layoutSelect = document.getElementById('setting-layout-mode');

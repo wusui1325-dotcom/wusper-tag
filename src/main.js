@@ -1,19 +1,19 @@
-import { Engine } from './core/Engine.js?v=20261215e';
+import { Engine } from './core/Engine.js?v=20261215f';
 import { EventBus } from './core/EventBus.js';
 import { DeviceManager } from './core/DeviceManager.js';
 import { InputManager } from './core/InputManager.js';
-import { AssetRegistry } from './core/AssetRegistry.js?v=20261215e';
+import { AssetRegistry } from './core/AssetRegistry.js?v=20261215f';
 import { CollisionSystem } from './world/CollisionSystem.js';
-import { WorldManager } from './world/WorldManager.js?v=20261215e';
-import { Character } from './entities/Character.js?v=20261215e';
-import { Vehicle } from './entities/Vehicle.js?v=20261215e';
+import { WorldManager } from './world/WorldManager.js?v=20261215f';
+import { Character } from './entities/Character.js?v=20261215f';
+import { Vehicle } from './entities/Vehicle.js?v=20261215f';
 import { InteractionSystem } from './systems/InteractionSystem.js';
-import { CameraController } from './systems/CameraController.js?v=20261215e';
-import { EquipmentSystem } from './systems/EquipmentSystem.js?v=20261215e';
-import { HudManager } from './ui/HudManager.js?v=20261215e';
+import { CameraController } from './systems/CameraController.js?v=20261215f';
+import { EquipmentSystem } from './systems/EquipmentSystem.js?v=20261215f';
+import { HudManager } from './ui/HudManager.js?v=20261215f';
 import { MinimapRenderer } from './ui/MinimapRenderer.js';
-import { TouchControls } from './ui/TouchControls.js?v=20261215e';
-import { OverlayPanels } from './ui/OverlayPanels.js';
+import { TouchControls } from './ui/TouchControls.js?v=20261215f';
+import { OverlayPanels } from './ui/OverlayPanels.js?v=20261215f';
 
 const CHARACTER_PARTS = [
   './assets/models/character_male_v2_aaa.glb.part0',
