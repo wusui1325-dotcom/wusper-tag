@@ -5,13 +5,15 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
-  <title>Wusper TAG — Open-World Character × Vehicle Framework</title>
+  <title>Wusper TAG — 1:1 Open-World City Framework</title>
   <link rel="stylesheet" href="./styles/main.css" />
   <script type="importmap">
     {
       "imports": {
         "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
-        "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
+        "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/",
+        "@mapbox/vector-tile": "https://esm.sh/@mapbox/vector-tile@2.0.3",
+        "pbf": "https://esm.sh/pbf@4.0.1"
       }
     }
   </script>
@@ -30,7 +32,7 @@
         </div>
         <div class="status-pills">
           <span id="hud-mode" class="badge badge-foot">ON FOOT</span>
-          <span id="hud-coords" class="mono">X 0 · Z 0</span>
+          <span id="hud-coords" class="mono">San Francisco · 載入中…</span>
           <span id="hud-fps" class="mono">60 FPS</span>
         </div>
       </div>
@@ -72,7 +74,6 @@
 
   <!-- Mobile & Tablet Ergonomic Touch Layer -->
   <div id="touch-layer" class="touch-layer" aria-label="觸控操作介面">
-    <!-- Left-Half Floating/Follow Joystick Zone (隨動移動鍵) -->
     <div id="touch-joystick-zone" class="touch-joystick-zone">
       <div id="joystick-base" class="joystick-base">
         <span id="joystick-sprint-lock" class="joystick-sprint-hint">▲ 奔跑</span>
@@ -80,16 +81,13 @@
       </div>
     </div>
 
-    <!-- Right-Half Camera Orbit Zone -->
     <div id="touch-look-zone" class="touch-look-zone"></div>
 
-    <!-- Left-Inner Thumb Comfort Button: Sprint (奔跑) -->
     <button id="btn-sprint" type="button" class="touch-btn btn-sprint" aria-label="奔跑">
       <span class="t-icon">⚡</span>
       <span class="t-label">奔跑</span>
     </button>
 
-    <!-- Right-Thumb Comfort Zone: On-Foot Radial Arc -->
     <div id="cluster-onfoot" class="right-thumb-cluster">
       <button id="btn-attack" type="button" class="touch-btn btn-primary btn-attack" aria-label="攻擊">
         <span class="t-icon">👊</span>
@@ -112,7 +110,6 @@
       </button>
     </div>
 
-    <!-- Right-Thumb Comfort Zone: Driving Mode Cluster -->
     <div id="cluster-driving" class="right-thumb-cluster hidden">
       <button id="btn-throttle" type="button" class="touch-btn btn-primary btn-throttle" aria-label="油門">
         <span class="t-icon">▲</span>
@@ -130,7 +127,6 @@
       </button>
     </div>
 
-    <!-- Contextual Interact Button (互動 / 上車 / 下車) — Elevated Inner-Right Comfort Zone -->
     <button id="btn-interact" type="button" class="touch-btn btn-interact" aria-label="互動">
       <span class="t-icon">✋</span>
       <span id="btn-interact-label" class="t-label">互動</span>
@@ -180,6 +176,19 @@
       </div>
       <div class="modal-body">
         <label class="setting-item">
+          <span>舊金山 1:1 快速傳送（動態串流）</span>
+          <select id="setting-teleport">
+            <option value="">選擇地標區域…</option>
+            <option value="37.7918,-122.3982">市中心 Market St（金融區）</option>
+            <option value="37.8080,-122.4177">漁人碼頭 Fisherman's Wharf</option>
+            <option value="37.7694,-122.4862">金門公園 Golden Gate Park</option>
+            <option value="37.8078,-122.4750">金門大橋南端 Golden Gate</option>
+            <option value="37.7879,-122.4075">聯合廣場 Union Square</option>
+            <option value="37.7599,-122.4148">米慎區 Mission District</option>
+          </select>
+        </label>
+
+        <label class="setting-item">
           <span>介面適配模式</span>
           <select id="setting-layout-mode">
             <option value="auto">自動偵測</option>
@@ -207,7 +216,6 @@
     </div>
   </div>
 
-  <!-- Portrait Orientation Hint (non-blocking) -->
   <div class="portrait-hint" aria-hidden="true">建議橫向握持裝置以獲得最佳雙手舒適操作區</div>
 
   <script type="module" src="./src/main.js"></script>

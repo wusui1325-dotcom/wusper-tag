@@ -59,7 +59,7 @@ export class InteractionSystem {
     const exitPos = vehicle.getExitWorldPosition();
     vehicle.driver = null;
     this.player.inVehicle = null;
-    this.player.position.set(exitPos.x, 0, exitPos.z);
+    this.player.position.set(exitPos.x, exitPos.y, exitPos.z);
     this.player.velocity.set(0, 0, 0);
     this.player.setVisible(true);
     this.events.emit('mode:changed', { mode: 'ON_FOOT', vehicle: null });

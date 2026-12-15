@@ -1,6 +1,6 @@
 /**
- * Minimal framework HUD manager: mode badge, speedometer, coordinates, FPS,
- * contextual prompts, and synchronization with touch controls.
+ * Minimal framework HUD manager: mode badge, live real street name,
+ * speedometer, FPS, and contextual prompts.
  */
 export class HudManager {
   constructor() {
@@ -13,14 +13,14 @@ export class HudManager {
     this.elSpeedVal = document.getElementById('hud-speed-value');
   }
 
-  update({ mode, position, fps, nearbyVehicle, activeVehicle }) {
+  update({ mode, streetName, fps, nearbyVehicle, activeVehicle }) {
     const isDriving = mode === 'DRIVING';
 
     this.elMode.textContent = isDriving ? 'DRIVING' : 'ON FOOT';
     this.elMode.classList.toggle('badge-drive', isDriving);
     this.elMode.classList.toggle('badge-foot', !isDriving);
 
-    this.elCoords.textContent = `X ${position.x.toFixed(0)} · Z ${position.z.toFixed(0)}`;
+    this.elCoords.textContent = streetName || 'San Francisco';
     this.elFps.textContent = `${Math.round(fps)} FPS`;
 
     if (isDriving && activeVehicle) {

@@ -3,18 +3,19 @@ import { Entity } from './Entity.js';
 
 /**
  * Arcade Vehicle entity with throttle, brake/reverse, speed-scaled steering,
- * handbrake damping, and driver seat entry/exit anchor.
+ * handbrake damping, terrain/bridge height tracking, and slope pitch alignment.
  */
 export class Vehicle extends Entity {
-  constructor(id = 'vehicle_01', collision, options = {}) {
+  constructor(id = 'vehicle_01', collision, options = {}, world = null) {
     super(id);
     this.collision = collision;
+    this.world = world;
 
     this.radius = options.radius ?? 1.85;
-    this.maxSpeed = options.maxSpeed ?? 34;
+    this.maxSpeed = options.maxSpeed ?? 36;
     this.maxReverse = options.maxReverse ?? 12;
-    this.acceleration = options.acceleration ?? 22;
-    this.brakeForce = options.brakeForce ?? 32;
+    this.acceleration = options.acceleration ?? 24;
+    this.brakeForce = options.brakeForce ?? 34;
     this.drag = options.drag ?? 3.2;
     this.turnRate = options.turnRate ?? 2.3;
 
@@ -24,6 +25,7 @@ export class Vehicle extends Entity {
     this.interactRadius = 3.8;
     this.exitOffset = new THREE.Vector3(-2.3, 0, 0);
 
+    this.rotation.order = 'YXZ';
     this.rotation.y = this.heading;
     this._buildPlaceholderMesh(options.color ?? 0xf59e0b);
   }
@@ -82,7 +84,11 @@ export class Vehicle extends Entity {
 
   getExitWorldPosition() {
     const offset = this.exitOffset.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), this.heading);
-    return this.position.clone().add(offset);
+    const pos = this.position.clone().add(offset);
+    if (this.world) {
+      pos.y = this.world.getGroundHeight(pos.x, pos.z);
+    }
+    return pos;
   }
 
   getSpeedKmh() {
@@ -125,7 +131,6 @@ export class Vehicle extends Entity {
 
     this.position.x += vx * dt;
     this.position.z += vz * dt;
-    this.rotation.y = this.heading;
 
     if (this.collision) {
       const hit = this.collision.resolveCircle(this.position, this.radius);
@@ -133,6 +138,20 @@ export class Vehicle extends Entity {
         this.speed *= -0.25;
       }
     }
+
+    // Track elevation & smoothly tilt car along hills/bridge slopes
+    if (this.world) {
+      const hCenter = this.world.getGroundHeight(this.position.x, this.position.z);
+      const fX = Math.sin(this.heading) * 1.8;
+      const fZ = Math.cos(this.heading) * 1.8;
+      const hFront = this.world.getGroundHeight(this.position.x + fX, this.position.z + fZ);
+      const hRear = this.world.getGroundHeight(this.position.x - fX, this.position.z - fZ);
+      this.position.y = hCenter;
+      const targetPitch = -Math.atan2(hFront - hRear, 3.6);
+      this.rotation.x += (targetPitch - this.rotation.x) * Math.min(1, dt * 10);
+    }
+
+    this.rotation.y = this.heading;
 
     if (this.driver) {
       this.driver.position.copy(this.position);

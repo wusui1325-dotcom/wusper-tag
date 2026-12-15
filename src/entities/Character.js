@@ -3,17 +3,18 @@ import { Entity } from './Entity.js';
 
 /**
  * Third-person on-foot character controller.
- * Supports walk, sprint, crouch, jump, attack action hook, and vehicle mounting.
+ * Supports walk, sprint, crouch, jump, attack action hook, and terrain/bridge height tracking.
  */
 export class Character extends Entity {
-  constructor(id = 'player', collision, events) {
+  constructor(id = 'player', collision, events, world) {
     super(id);
     this.collision = collision;
     this.events = events;
+    this.world = world;
 
     this.radius = 0.45;
-    this.walkSpeed = 6.0;
-    this.sprintSpeed = 10.5;
+    this.walkSpeed = 6.2;
+    this.sprintSpeed = 10.8;
     this.crouchSpeed = 3.2;
     this.jumpSpeed = 7.2;
     this.gravity = 20.0;
@@ -131,13 +132,17 @@ export class Character extends Entity {
     this.position.z += moveZ * dt;
     this.position.y += this.velocity.y * dt;
 
-    if (this.position.y <= 0) {
-      this.position.y = 0;
+    if (this.collision) {
+      this.collision.resolveCircle(this.position, this.radius);
+    }
+
+    const groundY = this.world ? this.world.getGroundHeight(this.position.x, this.position.z) : 0;
+    if (this.position.y <= groundY) {
+      this.position.y = groundY;
       this.velocity.y = 0;
       this.grounded = true;
     }
 
-    // Visual stance & attack feedback for placeholder mesh
     if (this._visualGroup) {
       const targetScaleY = this.crouching ? 0.68 : 1.0;
       this._visualGroup.scale.y += (targetScaleY - this._visualGroup.scale.y) * Math.min(1, dt * 14);
@@ -149,10 +154,6 @@ export class Character extends Entity {
       } else {
         this._visualGroup.position.z = 0;
       }
-    }
-
-    if (this.collision) {
-      this.collision.resolveCircle(this.position, this.radius);
     }
   }
 }

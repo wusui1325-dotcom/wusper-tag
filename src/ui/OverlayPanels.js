@@ -1,13 +1,15 @@
 /**
- * Framework modal overlays for Backpack (背包) and Settings (設定).
+ * Framework modal overlays for Backpack (背包) and Settings (設定),
+ * including 1:1 San Francisco landmark quick-jump teleportation.
  */
 export class OverlayPanels {
-  constructor({ deviceManager, input, touchControls, minimap, events }) {
+  constructor({ deviceManager, input, touchControls, minimap, events, onTeleport }) {
     this.deviceManager = deviceManager;
     this.input = input;
     this.touchControls = touchControls;
     this.minimap = minimap;
     this.events = events;
+    this.onTeleport = onTeleport;
 
     this.btnBackpack = document.getElementById('btn-backpack');
     this.btnSettings = document.getElementById('btn-settings');
@@ -43,6 +45,18 @@ export class OverlayPanels {
   }
 
   _bindSettingsControls() {
+    const teleportSelect = document.getElementById('setting-teleport');
+    teleportSelect?.addEventListener('change', (e) => {
+      const val = e.target.value;
+      if (!val) return;
+      const [lat, lon] = val.split(',').map(Number);
+      if (Number.isFinite(lat) && Number.isFinite(lon) && this.onTeleport) {
+        this.onTeleport(lat, lon);
+        this.closeAll();
+      }
+      teleportSelect.value = '';
+    });
+
     const layoutSelect = document.getElementById('setting-layout-mode');
     layoutSelect?.addEventListener('change', (e) => {
       this.deviceManager.setOverride(e.target.value);

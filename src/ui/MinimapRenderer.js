@@ -1,15 +1,16 @@
 /**
- * Circular GTA-style live radar minimap renderer.
- * Draws roads, city blocks, vehicles, player heading arrow, and North compass marker.
+ * Circular GTA-style Dynamic Streaming Minimap Renderer.
+ * Composites all currently loaded 1:1 OpenFreeMap Z14 tile canvases seamlessly
+ * around the player as they drive across the entire city.
  */
 export class MinimapRenderer {
-  constructor(canvas, northBadgeEl, collision) {
+  constructor(canvas, northBadgeEl, streamer) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
     this.northBadgeEl = northBadgeEl;
-    this.collision = collision;
+    this.streamer = streamer;
     this.rotateWithCamera = true;
-    this._currentRange = 68;
+    this._currentRange = 140;
   }
 
   update({ position, playerYaw, cameraYaw, isDriving, vehicles }) {
@@ -23,51 +24,38 @@ export class MinimapRenderer {
 
     const ctx = this.ctx;
     const r = pxSize * 0.5;
-    const targetRange = isDriving ? 110 : 62;
+    const targetRange = isDriving ? 240 : 125;
     this._currentRange += (targetRange - this._currentRange) * 0.1;
     const scale = r / this._currentRange;
 
     ctx.save();
     ctx.clearRect(0, 0, pxSize, pxSize);
 
-    // Circular clip
     ctx.beginPath();
     ctx.arc(r, r, r, 0, Math.PI * 2);
     ctx.clip();
 
-    // Base radar fill
-    ctx.fillStyle = '#121822';
+    ctx.fillStyle = '#0c3656';
     ctx.fillRect(0, 0, pxSize, pxSize);
 
-    // Transform world into radar space
     ctx.translate(r, r);
     const mapRotation = this.rotateWithCamera ? cameraYaw : 0;
     ctx.rotate(mapRotation);
 
-    // Draw main avenue grid (matching WorldManager blockSpacing = 64)
-    const blockSpacing = 64;
-    const roadHalf = 7 * scale;
-    ctx.fillStyle = '#242e3e';
-    for (let i = -3; i <= 3; i++) {
-      const worldCoord = i * blockSpacing;
-      const sx = (worldCoord - position.x) * scale;
-      const sz = (worldCoord - position.z) * scale;
-      ctx.fillRect(-pxSize * 2, sz - roadHalf, pxSize * 4, roadHalf * 2);
-      ctx.fillRect(sx - roadHalf, -pxSize * 2, roadHalf * 2, pxSize * 4);
+    // Composite all dynamically loaded 1:1 tile canvases
+    if (this.streamer) {
+      for (const tile of this.streamer.loadedTiles.values()) {
+        const b = tile.bounds;
+        const sx = (b.minX - position.x) * scale;
+        const sz = (b.minZ - position.z) * scale;
+        const sw = b.sizeX * scale;
+        const sh = b.sizeZ * scale;
+        if (sx + sw < -pxSize || sx > pxSize || sz + sh < -pxSize || sz > pxSize) continue;
+        ctx.drawImage(tile.minimapCanvas, sx, sz, sw + 0.6, sh + 0.6);
+      }
     }
 
-    // Draw city blocks from CollisionSystem
-    ctx.fillStyle = '#3b4a60';
-    for (const box of this.collision.staticBoxes) {
-      const bx = (box.minX - position.x) * scale;
-      const bz = (box.minZ - position.z) * scale;
-      const bw = (box.maxX - box.minX) * scale;
-      const bd = (box.maxZ - box.minZ) * scale;
-      if (bx + bw < -pxSize || bx > pxSize || bz + bd < -pxSize || bz > pxSize) continue;
-      ctx.fillRect(bx, bz, bw, bd);
-    }
-
-    // Draw vehicles
+    // Live Vehicles
     for (const v of vehicles) {
       const vx = (v.position.x - position.x) * scale;
       const vz = (v.position.z - position.z) * scale;
@@ -81,7 +69,7 @@ export class MinimapRenderer {
 
     ctx.restore();
 
-    // Center player directional arrow (drawn on top, unclipped)
+    // Center Player Arrow
     ctx.save();
     ctx.translate(r, r);
     const arrowAngle = this.rotateWithCamera ? Math.PI - (playerYaw - cameraYaw) : Math.PI - playerYaw;
@@ -99,7 +87,6 @@ export class MinimapRenderer {
     ctx.stroke();
     ctx.restore();
 
-    // Position North ('N') badge along the circular rim
     if (this.northBadgeEl) {
       const northAngle = mapRotation - Math.PI / 2;
       const rimRadius = cssSize * 0.5 - 2;
