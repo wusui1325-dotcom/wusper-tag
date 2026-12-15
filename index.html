@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Wusper TAG — Open-World Character × Vehicle Framework</title>
+  <link rel="stylesheet" href="./styles/main.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="viewport"></div>
+
+  <div id="hud" aria-live="polite">
+    <header class="hud-top">
+      <div class="brand">
+        <span class="brand-dot"></span>
+        <span class="brand-name">WUSPER TAG</span>
+        <span class="brand-tag">FRAMEWORK v0.1</span>
+      </div>
+      <div class="status-group">
+        <span id="hud-mode" class="badge badge-foot">ON FOOT</span>
+        <span id="hud-coords" class="mono">X 0.0 · Z 0.0</span>
+        <span id="hud-fps" class="mono">60 FPS</span>
+      </div>
+    </header>
+
+    <div id="hud-prompt" class="prompt hidden">
+      <kbd>F</kbd> <span id="hud-prompt-text">Enter Vehicle</span>
+    </div>
+
+    <footer class="hud-bottom">
+      <div class="controls-hint">
+        <span><kbd>WASD</kbd> Move / Drive</span>
+        <span><kbd>Shift</kbd> Sprint</span>
+        <span><kbd>Space</kbd> Jump / Brake</span>
+        <span><kbd>F</kbd> Enter / Exit Vehicle</span>
+        <span><kbd>Drag</kbd> Camera</span>
+      </div>
+
+      <div id="hud-speedometer" class="speedometer hidden">
+        <span id="hud-speed-value" class="speed-val">0</span>
+        <span class="speed-unit">KM/H</span>
+      </div>
+    </footer>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
