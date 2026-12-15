@@ -62,6 +62,23 @@ export class Vehicle extends Entity {
     this._bodyTiltGroup.name = 'ChassisSuspensionGroup';
     this.root.add(this._bodyTiltGroup);
 
+    // Grounded Contact AO shadow decal so Tesla tires stay physically planted on asphalt
+    if (this.world && this.world.textures && this.world.textures.getContactShadowTex) {
+      const aoMat = new THREE.MeshBasicMaterial({
+        map: this.world.textures.getContactShadowTex(),
+        transparent: true,
+        depthWrite: false,
+        opacity: 0.78,
+        polygonOffset: true,
+        polygonOffsetFactor: -3,
+      });
+      const aoPlane = new THREE.Mesh(new THREE.PlaneGeometry(2.85, 5.55), aoMat);
+      aoPlane.name = 'ContactAOShadow';
+      aoPlane.rotation.x = -Math.PI / 2;
+      aoPlane.position.y = 0.022;
+      this.root.add(aoPlane);
+    }
+
     this.rotation.order = 'YXZ';
     this.rotation.y = this.heading;
     this._buildPlaceholderMesh(options.color ?? 0xf59e0b);

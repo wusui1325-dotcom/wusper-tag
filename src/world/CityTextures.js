@@ -3,7 +3,8 @@ import * as THREE from 'three';
 /**
  * Real-World Photographed PBR Texture Loader (Poly Haven CC0 + Composited Architectural Sets).
  * Loads true 1024x1024 photographed diffuse, OpenGL normal, and roughness maps for
- * asphalt roads, concrete sidewalks, and 5 authentic San Francisco architectural styles.
+ * asphalt roads, concrete sidewalks, weathered crosswalks, ground-floor storefronts,
+ * and 5 authentic San Francisco architectural styles.
  */
 export class CityTextures {
   constructor(maxAnisotropy = 8) {
@@ -12,12 +13,12 @@ export class CityTextures {
     this._cache = new Map();
   }
 
-  _loadTex(url, srgb = true, repX = 1, repY = 1) {
-    const key = `${url}_${repX}_${repY}`;
+  _loadTex(url, srgb = true, repX = 1, repY = 1, clamp = false) {
+    const key = `${url}_${repX}_${repY}_${clamp}`;
     if (this._cache.has(key)) return this._cache.get(key);
     const tex = this._loader.load(url);
-    tex.wrapS = THREE.RepeatWrapping;
-    tex.wrapT = THREE.RepeatWrapping;
+    tex.wrapS = clamp ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
+    tex.wrapT = clamp ? THREE.ClampToEdgeWrapping : THREE.RepeatWrapping;
     tex.repeat.set(repX, repY);
     tex.anisotropy = this.maxAnisotropy;
     if (srgb) tex.colorSpace = THREE.SRGBColorSpace;
@@ -61,6 +62,18 @@ export class CityTextures {
     return this.getSidewalkPBR().map;
   }
 
+  getCrosswalkTex() {
+    return this._loadTex('./assets/textures/crosswalk_diff.png', true, 1, 1, true);
+  }
+
+  getStorefrontPBR() {
+    return {
+      map: this._loadTex('./assets/textures/facade_storefront_diff.jpg', true, 1, 1),
+      normalMap: this._loadTex('./assets/textures/facade_storefront_nor.jpg', false, 1, 1),
+      roughnessMap: this._loadTex('./assets/textures/facade_storefront_rough.jpg', false, 1, 1),
+    };
+  }
+
   getFacadePBR(style) {
     const mapNames = {
       skyscraper: 'facade_skyscraper',
@@ -75,5 +88,25 @@ export class CityTextures {
       normalMap: this._loadTex(`./assets/textures/${prefix}_nor.jpg`, false, 1, 1),
       roughnessMap: this._loadTex(`./assets/textures/${prefix}_rough.jpg`, false, 1, 1),
     };
+  }
+
+  /**
+   * Soft physically grounded radial contact AO shadow texture for vehicles & characters.
+   */
+  getContactShadowTex() {
+    if (this._cache.has('__contact_ao')) return this._cache.get('__contact_ao');
+    const c = document.createElement('canvas');
+    c.width = 128;
+    c.height = 128;
+    const ctx = c.getContext('2d');
+    const g = ctx.createRadialGradient(64, 64, 10, 64, 64, 60);
+    g.addColorStop(0.0, 'rgba(0,0,0,0.72)');
+    g.addColorStop(0.55, 'rgba(0,0,0,0.38)');
+    g.addColorStop(1.0, 'rgba(0,0,0,0.0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 128, 128);
+    const tex = new THREE.CanvasTexture(c);
+    this._cache.set('__contact_ao', tex);
+    return tex;
   }
 }

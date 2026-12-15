@@ -33,6 +33,23 @@ export class Character extends Entity {
     this._activeActionName = null;
 
     this._buildPlaceholderMesh();
+
+    // Grounded Contact AO shadow decal beneath character's feet
+    if (this.world && this.world.textures && this.world.textures.getContactShadowTex) {
+      const aoMat = new THREE.MeshBasicMaterial({
+        map: this.world.textures.getContactShadowTex(),
+        transparent: true,
+        depthWrite: false,
+        opacity: 0.65,
+        polygonOffset: true,
+        polygonOffsetFactor: -3,
+      });
+      const aoPlane = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 1.15), aoMat);
+      aoPlane.name = 'ContactAOShadow';
+      aoPlane.rotation.x = -Math.PI / 2;
+      aoPlane.position.y = 0.02;
+      this.root.add(aoPlane);
+    }
   }
 
   _buildPlaceholderMesh() {
