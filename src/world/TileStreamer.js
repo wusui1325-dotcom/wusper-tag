@@ -258,12 +258,34 @@ export class TileStreamer {
         .replace('{x}', String(tx))
         .replace('{y}', String(ty));
 
-      const resp = await fetch(url);
-      if (!resp.ok) {
-        this.loadingKeys.delete(key);
-        return;
+      let buf = null;
+      if (typeof caches !== 'undefined') {
+        try {
+          const cache = await caches.open('wusper-tag-tiles-v1');
+          const hit = await cache.match(url);
+          if (hit && hit.ok) {
+            buf = await hit.arrayBuffer();
+          } else {
+            const resp = await fetch(url);
+            if (!resp.ok) {
+              this.loadingKeys.delete(key);
+              return;
+            }
+            cache.put(url, resp.clone()).catch(() => {});
+            buf = await resp.arrayBuffer();
+          }
+        } catch {
+          buf = null;
+        }
       }
-      const buf = await resp.arrayBuffer();
+      if (!buf) {
+        const resp = await fetch(url);
+        if (!resp.ok) {
+          this.loadingKeys.delete(key);
+          return;
+        }
+        buf = await resp.arrayBuffer();
+      }
       const vt = new VectorTile(new Pbf(buf));
       this._buildTileMeshes(tx, ty, key, vt);
     } catch {

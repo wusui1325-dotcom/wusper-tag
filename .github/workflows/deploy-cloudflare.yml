@@ -22,6 +22,7 @@ jobs:
         run: |
           mkdir -p dist
           cp index.html dist/
+          if [ -f _headers ]; then cp _headers dist/; fi
           cp -r styles src dist/
           if [ -d assets ]; then cp -r assets dist/; fi
 

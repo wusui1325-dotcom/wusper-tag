@@ -1,9 +1,11 @@
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
+const MODEL_CACHE_NAME = 'wusper-tag-models-v1';
+
 /**
- * AssetRegistry provides cached GLB/GLTF loading hooks, including lossless
- * parallel multi-part binary reassembly so large intact (>25 MiB) GLB assets
- * load bit-for-bit unmodified from static CDN hosting.
+ * AssetRegistry provides cached GLB/GLTF loading with persistent Browser Cache API
+ * storage for lossless multi-part GLB chunks so intact >25 MiB models load instantly
+ * from local disk cache on repeat visits.
  */
 export class AssetRegistry {
   constructor() {
@@ -20,24 +22,42 @@ export class AssetRegistry {
     return gltf;
   }
 
+  async _fetchChunkCached(url) {
+    const canCache = typeof caches !== 'undefined';
+    if (canCache) {
+      try {
+        const cache = await caches.open(MODEL_CACHE_NAME);
+        const hit = await cache.match(url);
+        if (hit && hit.ok) {
+          return hit.arrayBuffer();
+        }
+        const resp = await fetch(url);
+        if (!resp.ok) {
+          throw new Error(`Failed to fetch model chunk ${url}: HTTP ${resp.status}`);
+        }
+        cache.put(url, resp.clone()).catch(() => {});
+        return resp.arrayBuffer();
+      } catch {
+        // Fallback to direct fetch if CacheStorage is unavailable (e.g., private mode)
+      }
+    }
+    const resp = await fetch(url);
+    if (!resp.ok) {
+      throw new Error(`Failed to fetch model chunk ${url}: HTTP ${resp.status}`);
+    }
+    return resp.arrayBuffer();
+  }
+
   /**
-   * Fetches binary chunks in parallel, reassembles the exact bit-for-bit original
-   * GLB ArrayBuffer in memory, and parses it with GLTFLoader without any loss.
+   * Fetches binary chunks in parallel (using persistent local CacheStorage when available),
+   * reassembles the exact bit-for-bit original GLB ArrayBuffer, and parses it losslessly.
    */
   async loadChunkedGLB(partUrls, cacheKey = partUrls.join('|')) {
     if (this._cache.has(cacheKey)) {
       return this._cache.get(cacheKey);
     }
 
-    const buffers = await Promise.all(
-      partUrls.map(async (url) => {
-        const resp = await fetch(url);
-        if (!resp.ok) {
-          throw new Error(`Failed to fetch model chunk ${url}: HTTP ${resp.status}`);
-        }
-        return resp.arrayBuffer();
-      })
-    );
+    const buffers = await Promise.all(partUrls.map((url) => this._fetchChunkCached(url)));
 
     let totalLen = 0;
     for (const buf of buffers) totalLen += buf.byteLength;
@@ -52,6 +72,14 @@ export class AssetRegistry {
     const gltf = await this._loader.parseAsync(merged.buffer, '');
     this._cache.set(cacheKey, gltf);
     return gltf;
+  }
+
+  static async clearPersistentCache() {
+    if (typeof caches === 'undefined') return;
+    const keys = await caches.keys();
+    await Promise.all(
+      keys.filter((k) => k.startsWith('wusper-tag-')).map((k) => caches.delete(k))
+    );
   }
 
   clear() {
