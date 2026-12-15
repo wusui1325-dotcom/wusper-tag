@@ -14,6 +14,16 @@ import { MinimapRenderer } from './ui/MinimapRenderer.js';
 import { TouchControls } from './ui/TouchControls.js';
 import { OverlayPanels } from './ui/OverlayPanels.js';
 
+const CHARACTER_PARTS = [
+  './assets/models/character_male_v2_aaa.glb.part0',
+  './assets/models/character_male_v2_aaa.glb.part1',
+];
+
+const TESLA_PARTS = [
+  './assets/models/tesla_model3_v4.glb.part0',
+  './assets/models/tesla_model3_v4.glb.part1',
+];
+
 /**
  * Wusper TAG — 1:1 Complete Open-World City with Dynamic Tile Streaming (San Francisco, CA)
  */
@@ -34,12 +44,12 @@ function bootstrap() {
   player.position.set(0, 0, 0);
   engine.scene.add(player.root);
 
-  // Vehicles stationed near Market St & iconic SF landmarks
+  // Tesla Model 3 Highland vehicles stationed near Market St & iconic SF landmarks
   const vehicleSpecs = [
-    { id: 'vehicle_market_01', lat: 37.79185, lon: -122.39815, heading: -0.79, color: 0xf59e0b, maxSpeed: 46, acceleration: 28 },
-    { id: 'vehicle_wharf_02', lat: 37.8080, lon: -122.4177, heading: 1.5, color: 0x38bdf8, maxSpeed: 40, acceleration: 24 },
-    { id: 'vehicle_park_03', lat: 37.7694, lon: -122.4862, heading: 0.0, color: 0x10b981, maxSpeed: 38, acceleration: 23 },
-    { id: 'vehicle_union_04', lat: 37.7879, lon: -122.4075, heading: -1.5, color: 0xef4444, maxSpeed: 44, acceleration: 26 },
+    { id: 'tesla_market_01', lat: 37.79185, lon: -122.39814, heading: 0.78, maxSpeed: 48, acceleration: 30 },
+    { id: 'tesla_wharf_02', lat: 37.8080, lon: -122.4177, heading: 1.5, maxSpeed: 48, acceleration: 30 },
+    { id: 'tesla_park_03', lat: 37.7694, lon: -122.4862, heading: 0.0, maxSpeed: 48, acceleration: 30 },
+    { id: 'tesla_union_04', lat: 37.7879, lon: -122.4075, heading: -1.5, maxSpeed: 48, acceleration: 30 },
   ];
 
   const vehicles = vehicleSpecs.map((spec) => {
@@ -51,6 +61,27 @@ function bootstrap() {
     engine.scene.add(v.root);
     return v;
   });
+
+  // Load intact 1:1 Character & Tesla Model 3 GLB models in parallel
+  let modelsReady = { character: false, vehicle: false };
+
+  assets
+    .loadChunkedGLB(CHARACTER_PARTS, 'character_male_v2_aaa')
+    .then((gltf) => {
+      player.attachModel(gltf);
+      modelsReady.character = true;
+    })
+    .catch((err) => console.error('Character model load error:', err));
+
+  assets
+    .loadChunkedGLB(TESLA_PARTS, 'tesla_model3_v4')
+    .then((gltf) => {
+      for (const v of vehicles) {
+        v.attachModel(gltf.scene);
+      }
+      modelsReady.vehicle = true;
+    })
+    .catch((err) => console.error('Tesla model load error:', err));
 
   // Systems & UI
   const interaction = new InteractionSystem(player, vehicles, events);
@@ -71,7 +102,6 @@ function bootstrap() {
       player.inVehicle.speed = 0;
       player.position.copy(active.position);
     } else {
-      // Bring primary sport car nearby for instant driving
       vehicles[0].position.set(pt.x + 6, 0, pt.z + 4);
       vehicles[0].speed = 0;
     }
@@ -91,7 +121,7 @@ function bootstrap() {
   world.update(0, player.position);
 
   let streetTimer = 0;
-  let currentStreet = 'Market St · San Francisco';
+  let currentStreet = 'Market St · 載入高精度模型中…';
 
   // Main update pipeline
   engine.addUpdatable((dt) => {
@@ -118,7 +148,14 @@ function bootstrap() {
       streetTimer = 0;
       const loadedCount = world.streamer.loadedTiles.size;
       const st = world.getNearestStreetName(activeTarget.position.x, activeTarget.position.z);
-      currentStreet = loadedCount > 0 ? st : '載入 1:1 城市區塊中…';
+      const pendingModels = !modelsReady.character || !modelsReady.vehicle;
+      if (loadedCount === 0) {
+        currentStreet = '載入 1:1 城市區塊中…';
+      } else if (pendingModels) {
+        currentStreet = `${st} · 載入模型中…`;
+      } else {
+        currentStreet = st;
+      }
     }
 
     hud.update({

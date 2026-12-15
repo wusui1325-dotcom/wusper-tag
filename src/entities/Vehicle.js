@@ -3,7 +3,7 @@ import { Entity } from './Entity.js';
 
 /**
  * Arcade Vehicle entity with throttle, brake/reverse, speed-scaled steering,
- * handbrake damping, terrain/bridge height tracking, and slope pitch alignment.
+ * handbrake damping, intact GLB model support, and live wheel spin + steering.
  */
 export class Vehicle extends Entity {
   constructor(id = 'vehicle_01', collision, options = {}, world = null) {
@@ -11,19 +11,27 @@ export class Vehicle extends Entity {
     this.collision = collision;
     this.world = world;
 
-    this.radius = options.radius ?? 1.85;
-    this.maxSpeed = options.maxSpeed ?? 36;
+    this.radius = options.radius ?? 2.0;
+    this.maxSpeed = options.maxSpeed ?? 42;
     this.maxReverse = options.maxReverse ?? 12;
-    this.acceleration = options.acceleration ?? 24;
-    this.brakeForce = options.brakeForce ?? 34;
+    this.acceleration = options.acceleration ?? 26;
+    this.brakeForce = options.brakeForce ?? 36;
     this.drag = options.drag ?? 3.2;
-    this.turnRate = options.turnRate ?? 2.3;
+    this.turnRate = options.turnRate ?? 2.25;
 
     this.speed = 0;
     this.heading = options.heading ?? 0;
+    this.steerAngle = 0;
     this.driver = null;
-    this.interactRadius = 3.8;
-    this.exitOffset = new THREE.Vector3(-2.3, 0, 0);
+    this.interactRadius = 4.2;
+    // Left-hand drive driver door is on +X side when vehicle faces +Z
+    this.exitOffset = new THREE.Vector3(2.15, 0, 0);
+
+    this._wheelRadius = 0.337;
+    this._spinWheels = [];
+    this._steerPivots = [];
+    this._steeringWheel = null;
+    this._steeringWheelBaseRotZ = 0;
 
     this.rotation.order = 'YXZ';
     this.rotation.y = this.heading;
@@ -31,6 +39,9 @@ export class Vehicle extends Entity {
   }
 
   _buildPlaceholderMesh(bodyColor) {
+    this._visualGroup = new THREE.Group();
+    this.root.add(this._visualGroup);
+
     const chassisMat = new THREE.MeshStandardMaterial({
       color: bodyColor,
       roughness: 0.35,
@@ -42,44 +53,85 @@ export class Vehicle extends Entity {
       metalness: 0.6,
     });
     const wheelMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.85 });
-    const lightMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
-    const tailMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
 
-    const chassis = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.72, 4.4), chassisMat);
-    chassis.position.y = 0.68;
+    const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.7, 4.6), chassisMat);
+    chassis.position.y = 0.66;
     chassis.castShadow = true;
     chassis.receiveShadow = true;
-    this.root.add(chassis);
+    this._visualGroup.add(chassis);
 
-    const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.76, 0.62, 2.2), cabinMat);
-    cabin.position.set(0, 1.3, -0.2);
+    const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.66, 0.58, 2.2), cabinMat);
+    cabin.position.set(0, 1.24, -0.15);
     cabin.castShadow = true;
-    this.root.add(cabin);
+    this._visualGroup.add(cabin);
 
-    const wheelGeo = new THREE.CylinderGeometry(0.38, 0.38, 0.28, 16);
+    const wheelGeo = new THREE.CylinderGeometry(0.34, 0.34, 0.24, 16);
     wheelGeo.rotateZ(Math.PI / 2);
-    const wheelCoords = [
-      [-1.02, 0.38, 1.35],
-      [1.02, 0.38, 1.35],
-      [-1.02, 0.38, -1.35],
-      [1.02, 0.38, -1.35],
-    ];
-    for (const [wx, wy, wz] of wheelCoords) {
+    for (const [wx, wy, wz] of [
+      [-0.86, 0.34, 1.48],
+      [0.86, 0.34, 1.48],
+      [-0.86, 0.34, -1.38],
+      [0.86, 0.34, -1.38],
+    ]) {
       const wheel = new THREE.Mesh(wheelGeo, wheelMat);
       wheel.position.set(wx, wy, wz);
       wheel.castShadow = true;
-      this.root.add(wheel);
+      this._visualGroup.add(wheel);
+    }
+  }
+
+  /**
+   * Attaches the intact Tesla Model 3 Highland GLB (cloned cleanly to share GPU resources)
+   * without altering any geometry or material, and binds real wheel spin + front steering.
+   */
+  attachModel(gltfScene) {
+    if (this._visualGroup) {
+      this.root.remove(this._visualGroup);
     }
 
-    for (const sx of [-0.65, 0.65]) {
-      const head = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.14, 0.08), lightMat);
-      head.position.set(sx, 0.72, 2.21);
-      this.root.add(head);
+    const clone = gltfScene.clone(true);
+    clone.traverse((obj) => {
+      if (obj.isMesh) {
+        const isTransparentGlass = obj.material && obj.material.transparent && obj.material.opacity < 0.7;
+        obj.castShadow = !isTransparentGlass;
+        obj.receiveShadow = true;
+      }
+    });
 
-      const tail = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.14, 0.08), tailMat);
-      tail.position.set(sx, 0.72, -2.21);
-      this.root.add(tail);
+    this._spinWheels = [];
+    this._steerPivots = [];
+    this._steeringWheel = null;
+
+    // Wire up front steering pivots & all 4 spinning wheels using exact original node positions
+    for (const name of ['Wheel_FL', 'Wheel_FR']) {
+      const wheel = clone.getObjectByName(name);
+      if (wheel && wheel.parent) {
+        const pivot = new THREE.Group();
+        pivot.name = `${name}_SteerPivot`;
+        pivot.position.copy(wheel.position);
+        wheel.parent.add(pivot);
+        wheel.position.set(0, 0, 0);
+        pivot.add(wheel);
+        this._steerPivots.push(pivot);
+        this._spinWheels.push(wheel);
+      }
     }
+
+    for (const name of ['Wheel_RL', 'Wheel_RR']) {
+      const wheel = clone.getObjectByName(name);
+      if (wheel) {
+        this._spinWheels.push(wheel);
+      }
+    }
+
+    const sw = clone.getObjectByName('Steering_Wheel');
+    if (sw) {
+      this._steeringWheel = sw;
+      this._steeringWheelBaseRotZ = sw.rotation.z;
+    }
+
+    this._visualGroup = clone;
+    this.root.add(this._visualGroup);
   }
 
   getExitWorldPosition() {
@@ -96,9 +148,12 @@ export class Vehicle extends Entity {
   }
 
   update(dt, input) {
+    let targetSteer = 0;
+
     if (this.driver && input) {
       const { forward, right } = input.getMoveAxes();
       const handbrake = input.isActionDown('handbrake');
+      targetSteer = -right * 0.48;
 
       if (handbrake) {
         this.speed *= Math.max(0, 1 - dt * 6.0);
@@ -125,6 +180,8 @@ export class Vehicle extends Entity {
       this.speed = sign * mag;
     }
 
+    this.steerAngle += (targetSteer - this.steerAngle) * Math.min(1, dt * 10);
+
     const vx = Math.sin(this.heading) * this.speed;
     const vz = Math.cos(this.heading) * this.speed;
     this.velocity.set(vx, 0, vz);
@@ -139,7 +196,6 @@ export class Vehicle extends Entity {
       }
     }
 
-    // Track elevation & smoothly tilt car along hills/bridge slopes
     if (this.world) {
       const hCenter = this.world.getGroundHeight(this.position.x, this.position.z);
       const fX = Math.sin(this.heading) * 1.8;
@@ -152,6 +208,20 @@ export class Vehicle extends Entity {
     }
 
     this.rotation.y = this.heading;
+
+    // Animate real wheels & steering wheel
+    if (this._spinWheels.length > 0) {
+      const spinDelta = (this.speed * dt) / this._wheelRadius;
+      for (const w of this._spinWheels) {
+        w.rotation.x += spinDelta;
+      }
+      for (const p of this._steerPivots) {
+        p.rotation.y = this.steerAngle;
+      }
+      if (this._steeringWheel) {
+        this._steeringWheel.rotation.z = this._steeringWheelBaseRotZ - this.steerAngle * 2.2;
+      }
+    }
 
     if (this.driver) {
       this.driver.position.copy(this.position);

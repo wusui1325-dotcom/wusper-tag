@@ -1,10 +1,12 @@
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { CityTextures } from './CityTextures.js';
 import { TileStreamer } from './TileStreamer.js';
 
 /**
  * Open-world 1:1 Dynamically Streamed City Manager:
  * - Streams real 1:1 San Francisco Z14 vector tiles continuously around the player
+ * - Provides PBR PMREM environment map for clearcoat/metallic vehicles & AAA characters
  * - Manages coastal sky dome & player-tracking directional shadows
  */
 export class WorldManager {
@@ -22,8 +24,18 @@ export class WorldManager {
       originLon: -122.3982,
     });
 
+    this._setupEnvironment(renderer);
     this._setupAtmosphereAndSky();
     this._setupLights();
+  }
+
+  _setupEnvironment(renderer) {
+    if (!renderer) return;
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environment = envTex;
+    this.scene.environmentIntensity = 0.72;
+    pmrem.dispose();
   }
 
   getGroundHeight(_x, _z) {

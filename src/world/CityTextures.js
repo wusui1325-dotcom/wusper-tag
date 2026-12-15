@@ -75,6 +75,63 @@ export class CityTextures {
     return tex;
   }
 
+  getMinorRoad(repeatX = 1, repeatY = 1) {
+    const key = `minor_road_${repeatX}_${repeatY}`;
+    if (this._cache.has(key)) return this._cache.get(key);
+
+    const c = this._makeCanvas(512, 512);
+    const ctx = c.getContext('2d');
+
+    ctx.fillStyle = '#252b35';
+    ctx.fillRect(0, 0, 512, 512);
+
+    for (let i = 0; i < 4500; i++) {
+      const x = (i * 89) % 512;
+      const y = ((i * 173) + Math.floor(i / 512) * 29) % 512;
+      const v = 32 + (i % 16);
+      ctx.fillStyle = `rgb(${v},${v + 3},${v + 7})`;
+      ctx.fillRect(x, y, 2, 2);
+    }
+
+    // Subtle outer curb edge lines
+    ctx.fillStyle = 'rgba(226, 232, 240, 0.52)';
+    ctx.fillRect(18, 0, 7, 512);
+    ctx.fillRect(487, 0, 7, 512);
+
+    // Dashed yellow center line (2-lane street)
+    ctx.fillStyle = 'rgba(234, 179, 8, 0.85)';
+    for (let y = 24; y < 512; y += 110) {
+      ctx.fillRect(252, y, 8, 52);
+    }
+
+    const tex = this._wrap(c, repeatX, repeatY);
+    this._cache.set(key, tex);
+    return tex;
+  }
+
+  getServiceRoad(repeatX = 1, repeatY = 1) {
+    const key = `service_road_${repeatX}_${repeatY}`;
+    if (this._cache.has(key)) return this._cache.get(key);
+
+    const c = this._makeCanvas(256, 256);
+    const ctx = c.getContext('2d');
+
+    ctx.fillStyle = '#333b48';
+    ctx.fillRect(0, 0, 256, 256);
+
+    for (let i = 0; i < 2400; i++) {
+      const x = (i * 61) % 256;
+      const y = (i * 149) % 256;
+      const v = 44 + (i % 18);
+      ctx.fillStyle = `rgb(${v},${v + 4},${v + 8})`;
+      ctx.fillRect(x, y, 2, 2);
+    }
+
+    const tex = this._wrap(c, repeatX, repeatY);
+    this._cache.set(key, tex);
+    return tex;
+  }
+
   getIntersection() {
     if (this._cache.has('intersection')) return this._cache.get('intersection');
 
@@ -95,18 +152,11 @@ export class CityTextures {
     // Zebra crosswalks on all 4 sides
     ctx.fillStyle = 'rgba(241, 245, 249, 0.85)';
     for (let s = 54; s < 458; s += 38) {
-      ctx.fillRect(s, 14, 20, 56);    // north
-      ctx.fillRect(s, 442, 20, 56);   // south
-      ctx.fillRect(14, s, 56, 20);    // west
-      ctx.fillRect(442, s, 56, 20);   // east
+      ctx.fillRect(s, 14, 20, 56);
+      ctx.fillRect(s, 442, 20, 56);
+      ctx.fillRect(14, s, 56, 20);
+      ctx.fillRect(442, s, 56, 20);
     }
-
-    // Stop bars
-    ctx.fillStyle = 'rgba(248, 250, 252, 0.75)';
-    ctx.fillRect(54, 78, 194, 8);
-    ctx.fillRect(264, 426, 194, 8);
-    ctx.fillRect(78, 264, 8, 194);
-    ctx.fillRect(426, 54, 8, 194);
 
     const tex = this._wrap(c, 1, 1);
     this._cache.set('intersection', tex);
@@ -211,7 +261,6 @@ export class CityTextures {
       ctx.fillStyle = bases[variant % bases.length];
       ctx.fillRect(0, 0, 256, 512);
 
-      // Curtain wall glass panes
       const cols = 6;
       const rows = 16;
       const cw = 256 / cols;
@@ -230,7 +279,6 @@ export class CityTextures {
           ctx.fillStyle = grad;
           ctx.fillRect(col * cw + 3, r * ch + 4, cw - 6, ch - 8);
         }
-        // Horizontal spandrel beam
         ctx.fillStyle = '#0f172a';
         ctx.fillRect(0, r * ch, 256, 4);
       }
@@ -244,7 +292,6 @@ export class CityTextures {
       const cw = 256 / cols;
       const ch = 512 / rows;
       for (let r = 0; r < rows; r++) {
-        // Floor ledge
         ctx.fillStyle = 'rgba(15, 23, 42, 0.25)';
         ctx.fillRect(0, r * ch, 256, 5);
         for (let col = 0; col < cols; col++) {
@@ -267,7 +314,6 @@ export class CityTextures {
       for (let r = 0; r < rows; r++) {
         for (let col = 0; col < cols; col++) {
           const lit = rand() > 0.6;
-          // Recessed window + balcony sill
           ctx.fillStyle = '#27303f';
           ctx.fillRect(col * cw + 10, r * ch + 10, cw - 20, ch - 24);
           ctx.fillStyle = lit ? '#fef3c7' : '#475569';
@@ -277,14 +323,12 @@ export class CityTextures {
         }
       }
     } else {
-      // Industrial corrugated metal
       ctx.fillStyle = variant % 2 === 0 ? '#4b5563' : '#57534e';
       ctx.fillRect(0, 0, 256, 512);
       for (let x = 0; x < 256; x += 12) {
         ctx.fillStyle = 'rgba(0,0,0,0.18)';
         ctx.fillRect(x, 0, 4, 512);
       }
-      // Clerestory strip windows
       for (let r = 1; r < 5; r++) {
         ctx.fillStyle = '#1f2937';
         ctx.fillRect(0, r * 100, 256, 26);
@@ -296,32 +340,6 @@ export class CityTextures {
     }
 
     const tex = this._wrap(c, 1, 1);
-    this._cache.set(key, tex);
-    return tex;
-  }
-
-  getNeonSign(text, bgColor = '#0f172a', accentColor = '#38bdf8') {
-    const key = `sign_${text}_${accentColor}`;
-    if (this._cache.has(key)) return this._cache.get(key);
-
-    const c = this._makeCanvas(256, 96);
-    const ctx = c.getContext('2d');
-    ctx.fillStyle = bgColor;
-    ctx.fillRect(0, 0, 256, 96);
-
-    ctx.strokeStyle = accentColor;
-    ctx.lineWidth = 6;
-    ctx.strokeRect(6, 6, 244, 84);
-
-    ctx.fillStyle = accentColor;
-    ctx.font = 'bold 34px -apple-system, BlinkMacSystemFont, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(text, 128, 50);
-
-    const tex = this._wrap(c, 1, 1);
-    tex.wrapS = THREE.ClampToEdgeWrapping;
-    tex.wrapT = THREE.ClampToEdgeWrapping;
     this._cache.set(key, tex);
     return tex;
   }

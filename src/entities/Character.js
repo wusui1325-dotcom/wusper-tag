@@ -3,7 +3,8 @@ import { Entity } from './Entity.js';
 
 /**
  * Third-person on-foot character controller.
- * Supports walk, sprint, crouch, jump, attack action hook, and terrain/bridge height tracking.
+ * Supports full rigged GLB character models with AnimationMixer cross-fading
+ * (idle, walk, run, turn, wave), sprint, crouch, jump, and attack hooks.
  */
 export class Character extends Entity {
   constructor(id = 'player', collision, events, world) {
@@ -25,6 +26,11 @@ export class Character extends Entity {
     this.inVehicle = null;
     this.equippedSlot = 'unarmed';
     this._attackTimer = 0;
+
+    this._hasCustomModel = false;
+    this._mixer = null;
+    this._actions = {};
+    this._activeActionName = null;
 
     this._buildPlaceholderMesh();
   }
@@ -52,6 +58,62 @@ export class Character extends Entity {
     this._visualGroup.add(this._visor);
   }
 
+  /**
+   * Attaches the intact AAA GLB character model and binds its built-in animations
+   * (idle, walk, run, turn, wave) without modifying any geometry, skeleton, or material.
+   */
+  attachModel(gltf) {
+    if (this._visualGroup) {
+      this.root.remove(this._visualGroup);
+    }
+
+    const modelRoot = new THREE.Group();
+    modelRoot.name = 'CharacterModel';
+    const scene = gltf.scene;
+
+    scene.traverse((obj) => {
+      if (obj.isMesh) {
+        obj.castShadow = true;
+        obj.receiveShadow = true;
+        if (obj.isSkinnedMesh) {
+          obj.frustumCulled = false;
+        }
+      }
+    });
+
+    modelRoot.add(scene);
+    this._visualGroup = modelRoot;
+    this.root.add(this._visualGroup);
+    this._hasCustomModel = true;
+
+    if (gltf.animations && gltf.animations.length > 0) {
+      this._mixer = new THREE.AnimationMixer(scene);
+      this._actions = {};
+      for (const clip of gltf.animations) {
+        const key = (clip.name || '').toLowerCase();
+        this._actions[key] = this._mixer.clipAction(clip);
+      }
+      if (this._actions.idle) {
+        this._actions.idle.play();
+        this._activeActionName = 'idle';
+      }
+    }
+  }
+
+  _fadeToAction(name, duration = 0.18, timeScale = 1.0) {
+    const next = this._actions[name];
+    if (!next) return;
+    next.timeScale = timeScale;
+    if (this._activeActionName === name) return;
+
+    const prev = this._activeActionName ? this._actions[this._activeActionName] : null;
+    next.reset().setEffectiveWeight(1).play();
+    if (prev && prev !== next) {
+      prev.crossFadeTo(next, duration, false);
+    }
+    this._activeActionName = name;
+  }
+
   setVisible(visible) {
     this.root.visible = visible;
   }
@@ -63,7 +125,7 @@ export class Character extends Entity {
 
   triggerAttack() {
     if (this._attackTimer > 0) return;
-    this._attackTimer = 0.28;
+    this._attackTimer = 0.35;
     this.events?.emit('action:attack', {
       entity: this,
       equipped: this.equippedSlot,
@@ -143,13 +205,31 @@ export class Character extends Entity {
       this.grounded = true;
     }
 
-    if (this._visualGroup) {
+    if (this._attackTimer > 0) {
+      this._attackTimer = Math.max(0, this._attackTimer - dt);
+    }
+
+    if (this._hasCustomModel) {
+      // Drive built-in skeletal animations without distorting the intact AAA mesh
+      if (this._mixer) {
+        if (mag > 0.08) {
+          if (this.sprinting && this._actions.run) {
+            this._fadeToAction('run', 0.16, 1.05);
+          } else if (this._actions.walk) {
+            this._fadeToAction('walk', 0.18, this.crouching ? 0.65 : 1.0);
+          }
+        } else if (this._attackTimer > 0 && this._actions.wave) {
+          this._fadeToAction('wave', 0.12, 1.4);
+        } else if (this._actions.idle) {
+          this._fadeToAction('idle', 0.2, 1.0);
+        }
+        this._mixer.update(dt);
+      }
+    } else if (this._visualGroup) {
       const targetScaleY = this.crouching ? 0.68 : 1.0;
       this._visualGroup.scale.y += (targetScaleY - this._visualGroup.scale.y) * Math.min(1, dt * 14);
-
       if (this._attackTimer > 0) {
-        this._attackTimer = Math.max(0, this._attackTimer - dt);
-        const pulse = Math.sin((this._attackTimer / 0.28) * Math.PI);
+        const pulse = Math.sin((this._attackTimer / 0.35) * Math.PI);
         this._visualGroup.position.z = pulse * 0.35;
       } else {
         this._visualGroup.position.z = 0;
